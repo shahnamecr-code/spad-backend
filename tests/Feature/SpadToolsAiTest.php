@@ -171,32 +171,6 @@ class SpadToolsAiTest extends TestCase
         $this->getJson($root)->assertJsonPath('data.active', false)->assertJsonPath('data.verified', false);
     }
 
-    public function test_ocr_requires_active_tool_settings_and_preserves_original_language()
-    {
-        $this->signIn();
-        $this->enable(false);
-        $file = UploadedFile::fake()->createWithContent('text.png', base64_decode(self::PNG));
-        $input = ['brief' => 'متن خوانا را استخراج کن.', 'consent' => '1', 'image' => $file];
-        Http::fake(['https://api.openai.com/v1/responses' => Http::response([
-            'status' => 'completed',
-            'output' => [['type' => 'message', 'content' => [['type' => 'output_text', 'text' => 'Apartment 12']]]],
-        ])]);
-        $this->getJson(self::ROOT . 'status')->assertJsonPath('data.configured', false);
-        $this->post(self::ROOT . '333', $input, ['Accept' => 'application/json'])->assertStatus(503);
-        Http::assertNothingSent();
-
-        DB::table(SpadToolsApiSettings::TABLE)->insert([
-            'id' => 1,
-            'verified_fingerprint' => SpadToolsApiSettings::connection()['fingerprint'],
-            'verified_at' => now(),
-            'activated_at' => now(),
-        ]);
-        $this->post(self::ROOT . '333', $input, ['Accept' => 'application/json'])
-            ->assertOk()->assertJsonPath('data.text', 'Apartment 12');
-        Http::assertSent(fn (ProviderRequest $request) => $request['input'][0]['content'][1]['type'] === 'input_image'
-            && strpos($request['instructions'], 'original language') !== false);
-    }
-
     public function test_runway_requires_separate_verification_and_activation()
     {
         $this->signInAdmin();
@@ -246,7 +220,7 @@ class SpadToolsAiTest extends TestCase
     public static function openAiRoutes(): array
     {
         $routes = [];
-        foreach ([281, 282, 288, 289, 291, 292, 293, 294, 295, 296] as $id) {
+        foreach ([281, 282, 288, 289, 291, 292, 293, 294, 295] as $id) {
             $routes[$id] = [$id, 'images/edits', true, 'image'];
         }
         foreach ([283, 284, 285, 286, 287, 290, 299] as $id) {
@@ -254,7 +228,6 @@ class SpadToolsAiTest extends TestCase
         }
         $routes[297] = [297, 'responses', true, 'text'];
         $routes[298] = [298, 'responses', false, 'text'];
-        $routes[333] = [333, 'responses', true, 'text'];
 
         return $routes;
     }
@@ -282,6 +255,6 @@ class SpadToolsAiTest extends TestCase
 
     public function test_catalog_covers_only_configured_text_vision_and_image_tools()
     {
-        $this->assertSame(array_merge(range(281, 299), [333]), array_keys(SpadToolAiCatalog::TASKS));
+        $this->assertSame(array_merge(range(281, 295), [297, 298, 299]), array_keys(SpadToolAiCatalog::TASKS));
     }
 }

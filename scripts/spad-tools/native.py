@@ -121,12 +121,9 @@ def background(source, target):
 
     import numpy as np
     import onnxruntime as ort
-    from PIL import Image, ImageChops, ImageOps
+    from PIL import Image, ImageChops
 
-    with Image.open(source) as image:
-        if image.format not in ("PNG", "JPEG") or image.width * image.height > 12_000_000:
-            raise InvalidInput("invalid image or dimensions")
-        pixels = ImageOps.exif_transpose(image).convert("RGBA")
+    pixels = photo(source)
     sample = pixels.convert("RGB").resize((320, 320), Image.Resampling.LANCZOS)
     rgb = np.asarray(sample, dtype=np.float32)
     rgb /= max(float(rgb.max()), 1e-6)
@@ -146,6 +143,95 @@ def background(source, target):
     mask = Image.fromarray(alpha).resize(pixels.size, Image.Resampling.LANCZOS)
     pixels.putalpha(ImageChops.multiply(pixels.getchannel("A"), mask))
     pixels.save(target)
+
+
+def photo(source):
+    from PIL import Image, ImageOps
+
+    with Image.open(source) as image:
+        if image.format not in ("PNG", "JPEG") or image.width * image.height > 12_000_000:
+            raise InvalidInput("invalid image or dimensions")
+        return ImageOps.exif_transpose(image).convert("RGBA")
+
+
+def enhance(source, target):
+    from PIL import ImageFilter, ImageOps
+
+    image = photo(source)
+    rgb = ImageOps.autocontrast(image.convert("RGB"), cutoff=0.5, preserve_tone=True)
+    rgb = rgb.filter(ImageFilter.UnsharpMask(radius=1.4, percent=75, threshold=4))
+    rgb.putalpha(image.getchannel("A"))
+    rgb.save(target)
+
+
+def edit_region(source, target, operation, options):
+    from PIL import Image, ImageColor, ImageOps
+
+    image = photo(source)
+    x, y, width, height = map(int, options[:4])
+    if min(x, y) < 0 or min(width, height) < 2 or x + width > image.width or y + height > image.height:
+        raise InvalidInput("region falls outside the image")
+
+    box = (x, y, x + width, y + height)
+    if operation == "inpaint":
+        import cv2
+        import numpy as np
+
+        if width * height > image.width * image.height / 4:
+            raise InvalidInput("object removal is limited to a quarter of the image")
+        cv2.setNumThreads(1)
+        mask = np.zeros((image.height, image.width), dtype=np.uint8)
+        mask[y:y+height, x:x+width] = 255
+        rgb = np.array(image.convert("RGB"))
+        result = Image.fromarray(cv2.inpaint(rgb, mask, 4, cv2.INPAINT_TELEA))
+        result.putalpha(image.getchannel("A"))
+        result.save(target)
+    else:
+        patch = image.crop(box)
+        color = ImageColor.getrgb(options[4])
+        result = ImageOps.colorize(patch.convert("L"), "black", "white", color)
+        result.putalpha(patch.getchannel("A"))
+        image.paste(result, (x, y))
+        image.save(target)
+
+
+def ocr(source, target, language):
+    from PIL import Image
+
+    if language not in ("fas", "eng", "fas+eng"):
+        raise InvalidInput("unsupported OCR language")
+    data = Path(os.environ["SPAD_TESSDATA"])
+    if any(not (data / f"{code}.traineddata").is_file() for code in language.split("+")):
+        raise Unavailable("Tesseract Persian and English data are required")
+    image = photo(source)
+    canvas = Image.new("RGB", image.size, "white")
+    canvas.paste(image, mask=image.getchannel("A"))
+    canvas.save("ocr.png", dpi=(300, 300))
+    run(os.environ["SPAD_TESSERACT"], "ocr.png", target.stem, "--tessdata-dir", str(data),
+        "-l", language, "--psm", "3")
+    text = target.read_text(encoding="utf-8").strip()
+    if not text:
+        raise InvalidInput("no readable text in image")
+    target.write_text(text + "\n", encoding="utf-8")
+
+
+def photo_video(source, target, motion):
+    from PIL import Image, ImageOps
+
+    if motion not in ("zoom-in", "zoom-out"):
+        raise InvalidInput("unknown camera motion")
+    image = photo(source)
+    image = ImageOps.contain(image, (2560, 1440))
+    canvas = Image.new("RGB", (2560, 1440), "#171717")
+    canvas.paste(image, ((canvas.width - image.width) // 2, (canvas.height - image.height) // 2),
+                 mask=image.getchannel("A"))
+    canvas.save("frame.png")
+    zoom = "1+0.12*on/119" if motion == "zoom-in" else "1.12-0.12*on/119"
+    animation = f"zoompan=z={zoom}:x=iw/2-iw/zoom/2:y=ih/2-ih/zoom/2:d=120:s=1280x720:fps=24"
+    run(os.environ["SPAD_FFMPEG"], "-nostdin", "-hide_banner", "-loglevel", "error",
+        "-threads", "1", "-i", "frame.png", "-filter_threads", "1", "-vf", animation, "-an",
+        "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+        "-movflags", "+faststart", str(target))
 
 
 def heic_jpg(source, target):
@@ -181,7 +267,7 @@ def dwg(source, target):
 
 
 def main():
-    operation, source_file, target_file = sys.argv[1:]
+    operation, source_file, target_file, *options = sys.argv[1:]
     resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_BYTES, MAX_BYTES))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     if operation != "office-pdf":
@@ -190,6 +276,14 @@ def main():
     source, target = Path(source_file), Path(target_file)
     if operation == "background":
         background(source, target)
+    elif operation in ("inpaint", "recolor"):
+        edit_region(source, target, operation, options)
+    elif operation == "enhance":
+        enhance(source, target)
+    elif operation == "ocr":
+        ocr(source, target, options[0])
+    elif operation == "photo-video":
+        photo_video(source, target, options[0])
     elif operation == "pdf-docx":
         pdf_docx(source, target)
     elif operation == "office-pdf":

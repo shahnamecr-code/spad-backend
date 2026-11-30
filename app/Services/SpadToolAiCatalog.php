@@ -20,10 +20,8 @@ final class SpadToolAiCatalog
         293 => ['edit', 'Change only the paint color of the specified walls. Preserve their texture, lighting, trim, openings and nearby objects.'],
         294 => ['edit', 'Replace only the indicated floor finish. Respect the room geometry, boundaries, lighting and perspective.'],
         295 => ['edit', 'Create a conceptual renovation visualization of the photographed building according to the brief. Keep the viewpoint.'],
-        296 => ['edit', 'Enhance clarity, exposure and visible detail of this architectural image. Preserve geometry and avoid adding objects.'],
         297 => ['vision', 'List only observable visual conditions, uncertainties and areas for an in-person qualified inspection. Do not diagnose structural safety or infer hidden defects.'],
         298 => ['text', 'Draft a professional Persian architecture proposal with scope, deliverables, phased work and assumptions. Mark missing facts and commercial terms as placeholders.'],
         299 => ['generate', 'Create a real-estate promotional poster concept based on the brief. Do not invent property facts or contact details; reserve editable space for text.'],
-        333 => ['vision', 'Transcribe only the visible source text in its original language and reading order. Preserve line breaks. Mark illegible spans as [ناخوانا]. Do not translate, infer, summarize, or add introductory text.'],
     ];
 }
