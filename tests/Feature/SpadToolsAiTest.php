@@ -256,6 +256,40 @@ class SpadToolsAiTest extends TestCase
         Http::assertSentCount(3);
     }
 
+    public function test_cloudconvert_jobs_follow_allowlisted_formats_and_owner_isolation()
+    {
+        $this->signInAdmin();
+        $cloud = '/api/admin/spad-tools-api/providers/cloudconvert';
+        $providerId = '17f20503-6c24-4c16-946b-35dbbce2af2f';
+        Http::fake([
+            'https://api.cloudconvert.com/v2/jobs?*' => Http::response(['data' => []]),
+            'https://api.cloudconvert.com/v2/jobs/' . $providerId => Http::response(['data' => [
+                'status' => 'finished', 'tasks' => [['name' => 'download', 'result' => ['files' => [['url' => 'https://storage.example.test/output.docx']]]]],
+            ]]),
+            'https://api.cloudconvert.com/v2/jobs' => Http::response(['data' => ['id' => $providerId]], 201),
+        ]);
+        $this->putJson($cloud, ['source' => 'dedicated', 'api_key' => 'cloudconvert-fixture-key'])
+            ->assertOk()->assertJsonPath('data.active', false);
+        $code = $this->postJson($cloud . '/verify')->assertOk()->json('data.activation_code');
+        $this->postJson($cloud . '/activate', ['activation_code' => $code])->assertOk()->assertJsonPath('data.active', true);
+
+        $this->signIn();
+        $root = '/api/spad-tools/convert/jobs/';
+        $this->postJson($root . '400', [])->assertNotFound();
+        $file = UploadedFile::fake()->createWithContent('first.pdf', '%PDF-1.7 mock contents for HTTP test');
+        $bad = UploadedFile::fake()->createWithContent('wrong.pdf', 'not a pdf');
+        $this->post($root . '329', ['file' => $bad, 'consent' => '1'], ['Accept' => 'application/json'])->assertStatus(422);
+        $handle = $this->post($root . '329', ['file' => $file, 'consent' => '1'], ['Accept' => 'application/json'])
+            ->assertStatus(202)->assertJsonPath('data.status', 'pending')->json('data.id');
+        $this->assertNotSame($providerId, $handle);
+        $this->getJson($root . $handle)->assertJsonPath('data.url', 'https://storage.example.test/output.docx');
+        $this->signIn();
+        $this->getJson($root . $handle)->assertNotFound();
+        Http::assertSent(fn (ProviderRequest $request) => $request->method() === 'POST'
+            && $request['tasks']['convert']['input_format'] === 'pdf'
+            && $request['tasks']['convert']['output_format'] === 'docx');
+    }
+
     public function test_catalog_covers_only_configured_text_vision_and_image_tools()
     {
         $this->assertSame(array_merge(range(281, 299), [333]), array_keys(SpadToolAiCatalog::TASKS));

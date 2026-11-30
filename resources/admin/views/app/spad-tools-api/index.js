@@ -5,7 +5,7 @@ import "../ai-assistant/assistant-settings.scss";
 
 const endpoint = adminPathApi + "/spad-tools-api";
 
-const services = { openai: "OpenAI", runway: "Runway", removebg: "remove.bg" };
+const services = { openai: "OpenAI", runway: "Runway", removebg: "remove.bg", cloudconvert: "CloudConvert" };
 
 function ProviderSettings({ provider }) {
   const external = provider !== "openai";
