@@ -81,18 +81,12 @@ Route::get('has_license',function (){
 
 Route::prefix('spad-tools/media')->middleware('auth:sanctum')->group(function () {
     Route::get('status/{provider}', [\App\Http\Controllers\SpadToolsMediaController::class, 'status'])
-        ->where('provider', 'runway|removebg|cloudconvert')->middleware('throttle:20,1,spad-media-config');
-    Route::post('remove-background', [\App\Http\Controllers\SpadToolsMediaController::class, 'removeBackground'])
-        ->middleware('throttle:4,1440,spad-media-background');
+        ->where('provider', 'runway')->middleware('throttle:20,1,spad-media-config');
     Route::post('video', [\App\Http\Controllers\SpadToolsMediaController::class, 'startVideo'])
         ->middleware('throttle:2,1440,spad-media-video-create');
     Route::get('video/{job}', [\App\Http\Controllers\SpadToolsMediaController::class, 'videoStatus'])
         ->whereUuid('job')->middleware('throttle:12,1,spad-media-video-status');
 });
 
-Route::prefix('spad-tools/convert')->middleware('auth:sanctum')->group(function () {
-    Route::post('jobs/{tool}', [\App\Http\Controllers\SpadToolsDocumentConversionController::class, 'create'])
-        ->whereNumber('tool')->middleware('throttle:8,1440,spad-doc-convert-create');
-    Route::get('jobs/{job}', [\App\Http\Controllers\SpadToolsDocumentConversionController::class, 'status'])
-        ->whereUuid('job')->middleware('throttle:12,1,spad-doc-convert-status');
-});
+Route::post('spad-tools/native/{tool}', [\App\Http\Controllers\SpadToolsNativeController::class, 'run'])
+    ->whereNumber('tool')->middleware(['auth:sanctum', 'throttle:12,10,spad-native-tools']);

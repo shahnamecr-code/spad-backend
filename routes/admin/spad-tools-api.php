@@ -9,7 +9,7 @@ Route::prefix('spad-tools-api')->middleware('throttle:15,1,spad-tools-settings')
 });
 
 
-Route::prefix('spad-tools-api/providers/{provider}')->where(['provider' => 'runway|removebg|cloudconvert'])
+Route::prefix('spad-tools-api/providers/{provider}')->where(['provider' => 'runway'])
     ->middleware('throttle:15,1,spad-tools-providers')->group(function () {
         Route::get('/', [\App\Http\Controllers\Admin\SpadToolsApiSettingsController::class, 'show']);
         Route::put('/', [\App\Http\Controllers\Admin\SpadToolsApiSettingsController::class, 'save']);

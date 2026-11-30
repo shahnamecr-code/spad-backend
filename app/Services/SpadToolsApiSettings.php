@@ -12,7 +12,7 @@ final class SpadToolsApiSettings
     public const TABLE = 'spad_tools_api_settings';
     public const IMAGE_MODEL = 'gpt-image-2.6-flare';
 
-    public const PROVIDERS = ['openai' => 1, 'runway' => 2, 'removebg' => 3, 'cloudconvert' => 4];
+    public const PROVIDERS = ['openai' => 1, 'runway' => 2];
 
     public static function connection(string $provider = 'openai'): array
     {

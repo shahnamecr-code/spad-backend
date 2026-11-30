@@ -34,10 +34,10 @@ class SpadToolsMediaController extends Controller
         return $this->result(['configured' => Settings::connection($provider)['active']]);
     }
 
-    private function image(Request $request, bool $video): array
+    private function image(Request $request): array
     {
-        $rules = ['consent' => 'accepted', 'image' => ['required', 'file', 'mimetypes:image/jpeg,image/png', 'max:' . ($video ? 3072 : 6144)]];
-        if ($video) $rules['brief'] = 'required|string|min:4|max:700';
+        $rules = ['consent' => 'accepted', 'image' => ['required', 'file', 'mimetypes:image/jpeg,image/png', 'max:3072']];
+        $rules['brief'] = 'required|string|min:4|max:700';
         $data = $request->validate($rules);
         $bytes = file_get_contents($data['image']->getRealPath());
         $info = is_string($bytes) ? @getimagesizefromstring($bytes) : false;
@@ -47,29 +47,11 @@ class SpadToolsMediaController extends Controller
         return [$bytes, $mime, $data['brief'] ?? null];
     }
 
-    public function removeBackground(Request $request)
-    {
-        $this->customer($request);
-        $connection = $this->connection('removebg');
-        [$bytes, $mime] = $this->image($request, false);
-        try {
-            $response = Provider::removebg($connection['key'])
-                ->attach('image_file', $bytes, $mime === 'image/png' ? 'input.png' : 'input.jpg', ['Content-Type' => $mime])
-                ->post(Provider::REMOVEBG . '/removebg', ['size' => 'preview', 'format' => 'png']);
-            $result = $response->successful() ? $response->body() : '';
-            $info = $result !== '' && strlen($result) <= 8000000 ? @getimagesizefromstring($result) : false;
-        } catch (Throwable $error) {
-            $info = false;
-        }
-        abort_unless(($info['mime'] ?? null) === 'image/png', 502, 'سرویس حذف پس‌زمینه خروجی معتبر نداد.');
-        return $this->result(['png' => base64_encode($result)]);
-    }
-
     public function startVideo(Request $request)
     {
         $user = $this->customer($request);
         $connection = $this->connection('runway');
-        [$bytes, $mime, $brief] = $this->image($request, true);
+        [$bytes, $mime, $brief] = $this->image($request);
         try {
             $response = Provider::runway($connection['key'])->post(Provider::RUNWAY . '/image_to_video', [
                 'model' => 'gen4.5', 'promptImage' => 'data:' . $mime . ';base64,' . base64_encode($bytes),

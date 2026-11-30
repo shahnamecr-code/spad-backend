@@ -197,27 +197,19 @@ class SpadToolsAiTest extends TestCase
             && strpos($request['instructions'], 'original language') !== false);
     }
 
-    public function test_media_providers_are_verified_and_activated_independently()
+    public function test_runway_requires_separate_verification_and_activation()
     {
         $this->signInAdmin();
-        Http::fake([
-            'https://api.dev.runwayml.com/v1/organization' => Http::response(['creditBalance' => 42]),
-            'https://api.remove.bg/v1.0/account' => Http::response(['data' => ['attributes' => ['credits' => 42]]]),
-        ]);
-        $root = '/api/admin/spad-tools-api/providers/';
-        foreach (['runway', 'removebg'] as $provider) {
-            $endpoint = $root . $provider;
-            $this->putJson($endpoint, ['source' => 'dedicated', 'api_key' => $provider . '-fixture-private-key'])
-                ->assertOk()->assertJsonPath('data.active', false);
-            $code = $this->postJson($endpoint . '/verify')->assertOk()->assertJsonPath('data.verified', true)
-                ->assertJsonPath('data.active', false)->json('data.activation_code');
-            $this->postJson($endpoint . '/activate', ['activation_code' => $code])->assertOk()->assertJsonPath('data.active', true);
-        }
-        $this->postJson($root . 'runway/deactivate')->assertOk()->assertJsonPath('data.active', false);
-        $this->getJson($root . 'removebg')->assertOk()->assertJsonPath('data.active', true);
+        Http::fake(['https://api.dev.runwayml.com/v1/organization' => Http::response(['creditBalance' => 42])]);
+        $endpoint = '/api/admin/spad-tools-api/providers/runway';
+        $this->putJson($endpoint, ['source' => 'dedicated', 'api_key' => 'runway-fixture-private-key'])
+            ->assertOk()->assertJsonPath('data.active', false);
+        $code = $this->postJson($endpoint . '/verify')->assertOk()->assertJsonPath('data.verified', true)
+            ->assertJsonPath('data.active', false)->json('data.activation_code');
+        $this->postJson($endpoint . '/activate', ['activation_code' => $code])->assertOk()->assertJsonPath('data.active', true);
+        $this->postJson($endpoint . '/deactivate')->assertOk()->assertJsonPath('data.active', false);
         Http::assertSent(fn (ProviderRequest $request) => $request->hasHeader('X-Runway-Version', '2024-11-06')
             && $request->hasHeader('Authorization', 'Bearer runway-fixture-private-key'));
-        Http::assertSent(fn (ProviderRequest $request) => $request->hasHeader('X-Api-Key', 'removebg-fixture-private-key'));
     }
 
     public function test_media_submission_respects_activation_and_protects_video_job_ownership()
@@ -230,63 +222,25 @@ class SpadToolsAiTest extends TestCase
             'https://api.dev.runwayml.com/v1/tasks/' . $videoId => Http::response([
                 'status' => 'SUCCEEDED', 'output' => ['https://video.example.test/listing.mp4'],
             ]),
-            'https://api.remove.bg/v1.0/removebg' => Http::response(base64_decode(self::PNG), 200, ['Content-Type' => 'image/png']),
         ]);
         $this->getJson($root . 'status/runway')->assertOk()->assertJsonPath('data.configured', false);
-        $this->postJson($root . 'remove-background')->assertStatus(503);
+        $this->postJson($root . 'video')->assertStatus(503);
         Http::assertNothingSent();
-        foreach (['runway', 'removebg'] as $provider) {
-            $id = SpadToolsApiSettings::PROVIDERS[$provider];
-            DB::table(SpadToolsApiSettings::TABLE)->insert(['id' => $id, 'api_key_encrypted' => Crypt::encryptString($provider . '-key')]);
-            DB::table(SpadToolsApiSettings::TABLE)->where('id', $id)->update([
-                'verified_fingerprint' => SpadToolsApiSettings::connection($provider)['fingerprint'], 'activated_at' => now(),
-            ]);
-        }
+        $provider = 'runway';
+        $id = SpadToolsApiSettings::PROVIDERS[$provider];
+        DB::table(SpadToolsApiSettings::TABLE)->insert(['id' => $id, 'api_key_encrypted' => Crypt::encryptString($provider . '-key')]);
+        DB::table(SpadToolsApiSettings::TABLE)->where('id', $id)->update([
+            'verified_fingerprint' => SpadToolsApiSettings::connection($provider)['fingerprint'], 'activated_at' => now(),
+        ]);
         $file = UploadedFile::fake()->createWithContent('home.png', base64_decode(self::PNG));
         $body = ['image' => $file, 'consent' => '1'];
-        $this->post($root . 'remove-background', $body, ['Accept' => 'application/json'])
-            ->assertOk()->assertJsonPath('data.png', self::PNG);
         $job = $this->post($root . 'video', $body + ['brief' => 'حرکت آرام دوربین'], ['Accept' => 'application/json'])
             ->assertStatus(202)->assertJsonPath('data.status', 'pending')->json('data.id');
         $this->assertNotSame($videoId, $job);
         $this->getJson($root . 'video/' . $job)->assertOk()->assertJsonPath('data.status', 'succeeded');
         $this->signIn();
         $this->getJson($root . 'video/' . $job)->assertNotFound();
-        Http::assertSentCount(3);
-    }
-
-    public function test_cloudconvert_jobs_follow_allowlisted_formats_and_owner_isolation()
-    {
-        $this->signInAdmin();
-        $cloud = '/api/admin/spad-tools-api/providers/cloudconvert';
-        $providerId = '17f20503-6c24-4c16-946b-35dbbce2af2f';
-        Http::fake([
-            'https://api.cloudconvert.com/v2/jobs?*' => Http::response(['data' => []]),
-            'https://api.cloudconvert.com/v2/jobs/' . $providerId => Http::response(['data' => [
-                'status' => 'finished', 'tasks' => [['name' => 'download', 'result' => ['files' => [['url' => 'https://storage.example.test/output.docx']]]]],
-            ]]),
-            'https://api.cloudconvert.com/v2/jobs' => Http::response(['data' => ['id' => $providerId]], 201),
-        ]);
-        $this->putJson($cloud, ['source' => 'dedicated', 'api_key' => 'cloudconvert-fixture-key'])
-            ->assertOk()->assertJsonPath('data.active', false);
-        $code = $this->postJson($cloud . '/verify')->assertOk()->json('data.activation_code');
-        $this->postJson($cloud . '/activate', ['activation_code' => $code])->assertOk()->assertJsonPath('data.active', true);
-
-        $this->signIn();
-        $root = '/api/spad-tools/convert/jobs/';
-        $this->postJson($root . '400', [])->assertNotFound();
-        $file = UploadedFile::fake()->createWithContent('first.pdf', '%PDF-1.7 mock contents for HTTP test');
-        $bad = UploadedFile::fake()->createWithContent('wrong.pdf', 'not a pdf');
-        $this->post($root . '329', ['file' => $bad, 'consent' => '1'], ['Accept' => 'application/json'])->assertStatus(422);
-        $handle = $this->post($root . '329', ['file' => $file, 'consent' => '1'], ['Accept' => 'application/json'])
-            ->assertStatus(202)->assertJsonPath('data.status', 'pending')->json('data.id');
-        $this->assertNotSame($providerId, $handle);
-        $this->getJson($root . $handle)->assertJsonPath('data.url', 'https://storage.example.test/output.docx');
-        $this->signIn();
-        $this->getJson($root . $handle)->assertNotFound();
-        Http::assertSent(fn (ProviderRequest $request) => $request->method() === 'POST'
-            && $request['tasks']['convert']['input_format'] === 'pdf'
-            && $request['tasks']['convert']['output_format'] === 'docx');
+        Http::assertSentCount(2);
     }
 
     public static function openAiRoutes(): array
@@ -324,44 +278,6 @@ class SpadToolsAiTest extends TestCase
             ->assertOk()->assertJsonPath('data.type', $type);
         Http::assertSentCount(1);
         Http::assertSent(fn (ProviderRequest $request) => $request->url() === $url);
-    }
-
-    public static function cloudConvertRoutes(): array
-    {
-        return [
-            329 => [329, 'pdf', 'docx', '%PDF-1.7'],
-            330 => [330, 'docx', 'pdf', "PK\x03\x04"],
-            331 => [331, 'xlsx', 'pdf', "PK\x03\x04"],
-            348 => [348, 'heic', 'jpg', "\x00\x00\x00\x18ftypheic"],
-            361 => [361, 'dwg', 'pdf', 'AC1032'],
-            366 => [366, 'dwg', 'pdf', 'AC1032'],
-            368 => [368, 'dwg', 'dxf', 'AC1032'],
-        ];
-    }
-
-    /** @dataProvider cloudConvertRoutes */
-    public function test_each_cloudconvert_tool_dispatches_its_expected_formats(int $id, string $input, string $output, string $bytes): void
-    {
-        $this->signInAdmin();
-        $cloud = '/api/admin/spad-tools-api/providers/cloudconvert';
-        $url = 'https://api.cloudconvert.com/v2/jobs';
-        Http::fake([
-            $url . '?*' => Http::response(['data' => []]),
-            $url => Http::response(['data' => ['id' => '17f20503-6c24-4c16-946b-35dbbce2af2f']], 201),
-            '*' => Http::response([], 500),
-        ]);
-        $this->putJson($cloud, ['source' => 'dedicated', 'api_key' => 'cloudconvert-fixture-key'])->assertOk();
-        $code = $this->postJson($cloud . '/verify')->assertOk()->json('data.activation_code');
-        $this->postJson($cloud . '/activate', ['activation_code' => $code])->assertOk();
-
-        $this->signIn();
-        $file = UploadedFile::fake()->createWithContent('sample.' . $input, $bytes);
-        $this->post('/api/spad-tools/convert/jobs/' . $id, ['file' => $file, 'consent' => '1'], ['Accept' => 'application/json'])
-            ->assertStatus(202)->assertJsonPath('data.status', 'pending');
-        Http::assertSent(fn (ProviderRequest $request) => $request->url() === $url && $request->method() === 'POST'
-            && $request['tasks']['convert']['input_format'] === $input
-            && $request['tasks']['convert']['output_format'] === $output
-            && $request['tasks']['download']['inline'] === ($id === 361));
     }
 
     public function test_catalog_covers_only_configured_text_vision_and_image_tools()
