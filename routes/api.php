@@ -15,6 +15,12 @@ use Illuminate\Support\Facades\Route;
 
 require __DIR__ . "/customer/route.php";
 
+Route::prefix('spad-tools/ai')->middleware('auth:sanctum')->group(function () {
+    Route::get('status', [\App\Http\Controllers\SpadToolsAiController::class, 'status'])->middleware('throttle:20,1');
+    Route::post('{tool}', [\App\Http\Controllers\SpadToolsAiController::class, 'run'])
+        ->whereNumber('tool')->middleware('throttle:3,1');
+});
+
 Route::post('construction-tools/zoning', [\App\Http\Controllers\ShirazZoningController::class, 'lookup'])
     ->middleware('throttle:12,1');
 Route::get('account/service-results', \App\Http\Controllers\AccountServiceResultsController::class)
