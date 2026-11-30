@@ -343,7 +343,7 @@ class SpadWhatsAppMarketPublisher
                 'kind' => 'market',
                 'title' => 'نرخ لحظه‌ای ارز و طلا و سکه',
                 'caption' => 'نرخ‌های معتبر بازار ارز، طلا و سکه | دستیار تمام هوشمند ملکی اسپاد | https://spad.estate',
-                'source' => 'Iran Market Data',
+                'source' => $data['provider'] . ' — ' . $data['provider_url'],
                 'updated_at' => date('c', $last),
                 'rows' => $rows,
                 'disclaimer' => 'نرخ‌های بازار ممکن است با نرخ نهایی معاملات متفاوت باشند.',

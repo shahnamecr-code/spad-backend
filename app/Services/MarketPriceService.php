@@ -18,11 +18,10 @@ use Throwable;
  */
 class MarketPriceService
 {
-    private const URLS = [
-        'https://raw.githubusercontent.com/iran-market/iran-market.github.io/main/data/latest-toman.json',
-        'https://raw.githubusercontent.com/iran-market/iran-market.github.io/main/data/popular.json',
-    ];
-    private const CACHE_PREFIX = 'market_ticker:open_market_v1';
+    private const URL = 'https://nerkhara.com/api/v1/latest.json';
+    private const PROVIDER = 'NerkhAra';
+    private const PROVIDER_URL = 'https://nerkhara.com/';
+    private const CACHE_PREFIX = 'market_ticker:nerkhara_v1';
     private const CACHE_SECONDS = 600;
     private const LAST_GOOD_SECONDS = 172800;
     private const MAX_QUOTE_AGE_SECONDS = 7200;
@@ -56,32 +55,22 @@ class MarketPriceService
 
         try {
             $items = [];
-            foreach (self::URLS as $url) {
-                try {
-                    $response = Http::acceptJson()->timeout(15)->get($url);
-                    if ($response->status() === 429) {
-                        throw new \RuntimeException('Upstream rate limit');
-                    }
-                    if (!$response->successful()) {
-                        throw new \RuntimeException('Upstream HTTP ' . $response->status());
-                    }
-                    $payload = $response->json();
-                    if (!is_array($payload)) {
-                        throw new \RuntimeException('Invalid upstream JSON');
-                    }
-                    $items = $this->normalizeOpenMarket($payload);
-                    // Require actual USD and gold quotes before treating a response as successful.
-                    $keys = array_column($items, 'key');
-                    if (in_array('usd', $keys, true) && in_array('gold_18', $keys, true)) {
+            try {
+                $payload = Http::acceptJson()->timeout(15)->get(self::URL)->throw()->json();
+                if (!is_array($payload) || ($payload['api'] ?? null) !== 'nerkhara/v1'
+                    || !is_array($payload['items'] ?? null)) {
+                    throw new \RuntimeException('Invalid upstream JSON');
+                }
+                $items = $this->normalizeOpenMarket($payload['items']);
+                $keys = array_column($items, 'key');
+                foreach (['usd', 'gold_18'] as $required) {
+                    if ($this->isEnabled('market_ticker_' . $required) && !in_array($required, $keys, true)) {
+                        $items = [];
                         break;
                     }
-                    $items = [];
-                } catch (Throwable $error) {
-                    Log::warning('Open market upstream failed.', [
-                        'source' => parse_url($url, PHP_URL_HOST),
-                        'exception_type' => get_class($error),
-                    ]);
                 }
+            } catch (Throwable $error) {
+                Log::warning('NerkhAra upstream failed.', ['exception_type' => get_class($error)]);
             }
 
             if (count($items) === 0) {
@@ -112,57 +101,48 @@ class MarketPriceService
             'configured' => true, // No key is needed for the public feed.
             'refresh_seconds' => $refresh,
             'source_status' => $status,
-            'provider' => 'Iran Market Data',
+            'provider' => self::PROVIDER,
+            'provider_url' => self::PROVIDER_URL,
             'items' => array_values($items),
         ];
     }
 
-    private function normalizeOpenMarket(array $payload): array
+    private function normalizeOpenMarket(array $rows): array
     {
-        $groups = $payload['data']['categories'] ?? null;
-        if (!is_array($groups)) {
-            $groups = ['popular' => $payload['data'] ?? []];
-        }
-
-        $bySymbol = [];
-        foreach ($groups as $group) {
-            if (!is_array($group)) {
-                continue;
-            }
-            foreach ($group as $row) {
-                if (is_array($row) && isset($row['symbol'])) {
-                    $bySymbol[$row['symbol']] = $row;
-                }
+        $byId = [];
+        foreach ($rows as $row) {
+            if (is_array($row) && is_string($row['id'] ?? null)) {
+                $byId[$row['id']] = $row;
             }
         }
 
         $definitions = [
-            'usd' => ['دلار', 'market_ticker_usd', 'USD_IRR_FREE'],
-            'eur' => ['یورو', 'market_ticker_eur', 'EUR_IRR_FREE'],
-            'gbp' => ['پوند انگلیس', 'market_ticker_gbp', 'GBP_IRR_FREE'],
-            'usdt' => ['تتر', 'market_ticker_usdt', 'USDT_IRR'],
-            'aed' => ['درهم امارات', 'market_ticker_aed', 'AED_IRR_FREE'],
-            'try' => ['لیر ترکیه', 'market_ticker_try', 'TRY_IRR_FREE'],
-            'gold_18' => ['طلای ۱۸ عیار', 'market_ticker_gold_18', 'GOLD_18K_IRR'],
-            'gold_24' => ['طلای ۲۴ عیار', 'market_ticker_gold_24', 'GOLD_24K_IRR'],
-            'gold_ounce' => ['انس طلا', 'market_ticker_gold_ounce', 'XAU_USD'],
-            'melted_gold' => ['آبشده نقدی', 'market_ticker_melted_gold', 'GOLD_FUTURES'],
-            'mesghal_gold' => ['مثقال طلا', 'market_ticker_mesghal_gold', 'GOLD_MESGHAL_IRR'],
-            'new_coin' => ['سکه جدید', 'market_ticker_new_coin', 'COIN_EMAMI_IRR'],
-            'old_coin' => ['سکه قدیم', 'market_ticker_old_coin', 'COIN_BAHAR_IRR'],
-            'half_coin' => ['نیم سکه', 'market_ticker_half_coin', 'COIN_HALF_IRR'],
-            'quarter_coin' => ['ربع سکه', 'market_ticker_quarter_coin', 'COIN_QUARTER_IRR'],
+            'usd' => ['دلار', 'market_ticker_usd', 'usd'],
+            'eur' => ['یورو', 'market_ticker_eur', 'eur'],
+            'gbp' => ['پوند انگلیس', 'market_ticker_gbp', 'gbp'],
+            'usdt' => ['تتر', 'market_ticker_usdt', 'usdt'],
+            'aed' => ['درهم امارات', 'market_ticker_aed', 'aed'],
+            'try' => ['لیر ترکیه', 'market_ticker_try', 'try'],
+            'gold_18' => ['طلای ۱۸ عیار', 'market_ticker_gold_18', 'gold-18k'],
+            'gold_24' => ['طلای ۲۴ عیار', 'market_ticker_gold_24', 'gold-24k'],
+            'gold_ounce' => ['انس طلا', 'market_ticker_gold_ounce', 'xau'],
+            'mesghal_gold' => ['مثقال طلا', 'market_ticker_mesghal_gold', 'gold-mesghal'],
+            'new_coin' => ['سکه جدید', 'market_ticker_new_coin', 'coin-emami'],
+            'old_coin' => ['سکه قدیم', 'market_ticker_old_coin', 'coin-bahar-azadi'],
+            'half_coin' => ['نیم سکه', 'market_ticker_half_coin', 'coin-half'],
+            'quarter_coin' => ['ربع سکه', 'market_ticker_quarter_coin', 'coin-quarter'],
         ];
         $now = time();
         $items = [];
 
         foreach ($definitions as $key => $definition) {
-            [$label, $setting, $symbol] = $definition;
+            [$label, $setting, $id] = $definition;
             if (!$this->isEnabled($setting, true)) {
                 continue;
             }
-            $row = $bySymbol[$symbol] ?? null;
-            if (!is_array($row) || !empty($row['stale']) || !empty($row['quality'])) {
+            $row = $byId[$id] ?? null;
+            $unit = $key === 'gold_ounce' ? 'USD' : 'IRT';
+            if (!is_array($row) || ($row['stale'] ?? null) !== false || ($row['unit'] ?? null) !== $unit) {
                 continue;
             }
             $raw = $row['price'] ?? null;
@@ -170,8 +150,8 @@ class MarketPriceService
                 continue;
             }
             // The individual quote timestamp, not the feed publication timestamp.
-            $timestamp = isset($row['timestamp']) && is_string($row['timestamp'])
-                ? strtotime($row['timestamp']) : false;
+            $timestamp = is_string($row['updated_utc'] ?? null)
+                ? strtotime($row['updated_utc'] . ' UTC') : false;
             if (!$timestamp || $timestamp > $now + 300 ||
                 $timestamp < $now - self::MAX_QUOTE_AGE_SECONDS) {
                 continue;
@@ -179,13 +159,15 @@ class MarketPriceService
 
             $factor = in_array($key, ['new_coin', 'old_coin', 'half_coin', 'quarter_coin'], true)
                 ? 0.001 : 1.0;
-            $change = $row['change'] ?? null;
+            // The feed reports a percentage, while clients expect an absolute change.
+            $percent = $row['change_pct'] ?? null;
+            $change = is_numeric($percent) && is_finite((float) $percent) && $percent > -100
+                ? (float) $raw * $percent / (100 + $percent) : null;
             $items[] = [
                 'key' => $key,
                 'label' => $label,
                 'value' => (float) $raw * $factor,
-                'change' => is_numeric($change) && is_finite((float) $change)
-                    ? (float) $change * $factor : null,
+                'change' => $change === null ? null : $change * $factor,
                 'timestamp' => $timestamp,
             ];
         }
