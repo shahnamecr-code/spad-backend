@@ -335,6 +335,13 @@ const data = [
     // ],
   },
   {
+    id: "spad-tools-api",
+    icon: "simple-icon-settings",
+    label: "تنظیمات API ابزارخانه",
+    to: `${adminRoot}/spad-tools-api`,
+    roles: [UserRole.Admin],
+  },
+  {
     id: "ai-assistant",
     icon: "simple-icon-bubbles",
     label: "دستیار هوشمند ملکی",

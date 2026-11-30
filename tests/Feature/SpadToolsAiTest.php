@@ -2,16 +2,20 @@
 
 namespace Tests\Feature;
 
+use App\Models\Admin;
 use App\Models\SpadAiAssistantSetting;
 use App\Models\User;
 use App\Services\SpadToolAiCatalog;
+use App\Services\SpadToolsApiSettings;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Client\Request as ProviderRequest;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 use Laravel\Sanctum\Sanctum;
+use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class SpadToolsAiTest extends TestCase
@@ -31,6 +35,10 @@ class SpadToolsAiTest extends TestCase
         });
         require_once database_path('migrations/2026_11_03_001000_create_spad_ai_assistant_settings.php');
         (new \CreateSpadAiAssistantSettings())->up();
+        require_once database_path('migrations/2026_11_30_120000_create_spad_tools_api_settings.php');
+        (new \CreateSpadToolsApiSettings())->up();
+        require_once database_path('migrations/2021_06_30_113127_create_permission_tables.php');
+        (new \CreatePermissionTables())->up();
     }
 
     private function signIn(): void
@@ -38,13 +46,33 @@ class SpadToolsAiTest extends TestCase
         Sanctum::actingAs(User::forceCreate(['mobile' => '09120000000']));
     }
 
-    private function enable(): void
+    private function enable(bool $activate = true): void
     {
         SpadAiAssistantSetting::create([
             'enabled' => true,
             'api_key_encrypted' => Crypt::encryptString('test-key'),
             'daily_limit' => 1,
         ]);
+        if ($activate) {
+            DB::table(SpadToolsApiSettings::TABLE)->insert([
+                'id' => 1,
+                'verified_fingerprint' => SpadToolsApiSettings::connection()['fingerprint'],
+                'verified_at' => now(),
+                'activated_at' => now(),
+            ]);
+        }
+    }
+
+    private function signInAdmin(bool $super = true): void
+    {
+        $admin = new Admin();
+        $admin->id = 50;
+        if ($super) {
+            $role = Role::create(['name' => 'Super Admin', 'title' => 'Super Admin', 'guard_name' => 'admin']);
+            $admin->roles()->attach($role);
+        }
+        $this->actingAs($admin, 'admin');
+        Sanctum::actingAs($admin);
     }
 
     public function test_status_and_submission_require_authentication_and_enabled_key()
@@ -106,8 +134,72 @@ class SpadToolsAiTest extends TestCase
         Http::assertSentCount(1);
     }
 
+    public function test_admin_validation_and_manual_activation_are_distinct_and_single_use()
+    {
+        $root = '/api/admin/spad-tools-api';
+        $this->signInAdmin(false);
+        $this->getJson($root)->assertForbidden();
+        $this->signInAdmin();
+        $this->enable(false);
+        $this->getJson($root)->assertOk()->assertJsonPath('data.active', false)->assertJsonMissing(['api_key' => 'test-key']);
+        Http::fake([
+            'https://api.openai.com/v1/models/gpt-4.1-mini' => Http::response(['id' => 'gpt-4.1-mini']),
+            'https://api.openai.com/v1/models/' . SpadToolsApiSettings::IMAGE_MODEL => Http::response(['id' => SpadToolsApiSettings::IMAGE_MODEL]),
+        ]);
+        $code = $this->postJson($root . '/verify')->assertOk()->assertJsonPath('data.verified', true)
+            ->assertJsonPath('data.active', false)->json('data.activation_code');
+        $this->assertNotSame($code, DB::table(SpadToolsApiSettings::TABLE)->find(1)->activation_hash);
+        $this->postJson($root . '/activate', ['activation_code' => '1234567890ABCDEF'])->assertStatus(422);
+        $this->postJson($root . '/activate', ['activation_code' => $code])->assertOk()->assertJsonPath('data.active', true);
+        $this->postJson($root . '/activate', ['activation_code' => $code])->assertStatus(422);
+        $this->assertArrayNotHasKey('activation_code', $this->getJson($root)->json('data'));
+        SpadAiAssistantSetting::query()->first()->update(['api_key_encrypted' => Crypt::encryptString('replaced-key')]);
+        $this->getJson($root)->assertJsonPath('data.active', false)->assertJsonPath('data.verified', false);
+    }
+
+    public function test_dedicated_key_is_encrypted_and_failed_verification_keeps_tools_disabled()
+    {
+        $root = '/api/admin/spad-tools-api';
+        $this->signInAdmin();
+        $secret = 'dedicated-test-key-0000';
+        $this->putJson($root, ['source' => 'dedicated', 'api_key' => $secret])
+            ->assertOk()->assertJsonPath('data.source', 'dedicated')->assertJsonPath('data.active', false);
+        $cipher = DB::table(SpadToolsApiSettings::TABLE)->find(1)->api_key_encrypted;
+        $this->assertNotSame($secret, $cipher);
+        $this->assertSame($secret, Crypt::decryptString($cipher));
+        Http::fake(['https://api.openai.com/v1/models/*' => Http::response([], 403)]);
+        $this->postJson($root . '/verify')->assertStatus(422);
+        $this->getJson($root)->assertJsonPath('data.active', false)->assertJsonPath('data.verified', false);
+    }
+
+    public function test_ocr_requires_active_tool_settings_and_preserves_original_language()
+    {
+        $this->signIn();
+        $this->enable(false);
+        $file = UploadedFile::fake()->createWithContent('text.png', base64_decode(self::PNG));
+        $input = ['brief' => 'متن خوانا را استخراج کن.', 'consent' => '1', 'image' => $file];
+        Http::fake(['https://api.openai.com/v1/responses' => Http::response([
+            'status' => 'completed',
+            'output' => [['type' => 'message', 'content' => [['type' => 'output_text', 'text' => 'Apartment 12']]]],
+        ])]);
+        $this->getJson(self::ROOT . 'status')->assertJsonPath('data.configured', false);
+        $this->post(self::ROOT . '333', $input, ['Accept' => 'application/json'])->assertStatus(503);
+        Http::assertNothingSent();
+
+        DB::table(SpadToolsApiSettings::TABLE)->insert([
+            'id' => 1,
+            'verified_fingerprint' => SpadToolsApiSettings::connection()['fingerprint'],
+            'verified_at' => now(),
+            'activated_at' => now(),
+        ]);
+        $this->post(self::ROOT . '333', $input, ['Accept' => 'application/json'])
+            ->assertOk()->assertJsonPath('data.text', 'Apartment 12');
+        Http::assertSent(fn (ProviderRequest $request) => $request['input'][0]['content'][1]['type'] === 'input_image'
+            && strpos($request['instructions'], 'original language') !== false);
+    }
+
     public function test_catalog_covers_only_configured_text_vision_and_image_tools()
     {
-        $this->assertSame(range(281, 299), array_keys(SpadToolAiCatalog::TASKS));
+        $this->assertSame(array_merge(range(281, 299), [333]), array_keys(SpadToolAiCatalog::TASKS));
     }
 }

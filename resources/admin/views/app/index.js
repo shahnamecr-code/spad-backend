@@ -79,6 +79,7 @@ const CommunityAdmin = React.lazy(() => import("./community"));
 const PropertyAffairsAdmin = React.lazy(() => import("./property-affairs"));
 const RenovationAdmin = React.lazy(() => import("./renovation"));
 const WebServicesAdmin = React.lazy(() => import("./web-services"));
+const SpadToolsApiAdmin = React.lazy(() => import("./spad-tools-api"));
 const AiAssistantAdmin = React.lazy(() => import("./ai-assistant/AssistantSettings"));
 const HomeServicesAdmin = React.lazy(() => import(/* webpackChunkName: "spad-home-services" */ "./home-services"));
 const PropertyAcceptanceAdmin = React.lazy(() => import(/* webpackChunkName: "spad-property-acceptance" */ "./property-acceptance"));
@@ -196,6 +197,7 @@ const App = ({ match, step, location }) => {
                 />
                 <Route path={`${match.url}/mortgage`} render={(props) => <MortgageAdmin {...props} />} />
                 <Route path={`${match.url}/material-prices`} render={(props) => <MaterialsAdmin {...props} />} />
+                <Route path={`${match.url}/spad-tools-api`} component={SpadToolsApiAdmin} />
                 <Route path={`${match.url}/ai-assistant`} render={(props) => <AiAssistantAdmin {...props} />} />
                 <Route exact path={`${match.url}/home-services/:service?`} component={HomeServicesAdmin} />
                 <Route path={`${match.url}/building-management`} render={(props) => <CommunityAdmin {...props} mode="buildings" />} />

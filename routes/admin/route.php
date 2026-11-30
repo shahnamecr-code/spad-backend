@@ -20,6 +20,7 @@ include 'media.php';
 include 'raffle.php';
 include 'wallet.php';
 require_once __DIR__ . '/ai-assistant.php';
+require __DIR__ . '/spad-tools-api.php';
 include 'inquiry.php';
 
 include 'virtual-tour.php';
