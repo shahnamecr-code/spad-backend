@@ -56,7 +56,8 @@ class MarketPriceService
         try {
             $items = [];
             try {
-                $payload = Http::acceptJson()->timeout(15)->get(self::URL)->throw()->json();
+                $payload = Http::acceptJson()->withUserAgent('SPAD-Estate-Market/1.0')
+                    ->timeout(15)->get(self::URL)->throw()->json();
                 if (!is_array($payload) || ($payload['api'] ?? null) !== 'nerkhara/v1'
                     || !is_array($payload['items'] ?? null)) {
                     throw new \RuntimeException('Invalid upstream JSON');
