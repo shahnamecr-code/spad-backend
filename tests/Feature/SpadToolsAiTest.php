@@ -198,6 +198,64 @@ class SpadToolsAiTest extends TestCase
             && strpos($request['instructions'], 'original language') !== false);
     }
 
+    public function test_media_providers_are_verified_and_activated_independently()
+    {
+        $this->signInAdmin();
+        Http::fake([
+            'https://api.dev.runwayml.com/v1/organization' => Http::response(['creditBalance' => 42]),
+            'https://api.remove.bg/v1.0/account' => Http::response(['data' => ['attributes' => ['credits' => 42]]]),
+        ]);
+        $root = '/api/admin/spad-tools-api/providers/';
+        foreach (['runway', 'removebg'] as $provider) {
+            $endpoint = $root . $provider;
+            $this->putJson($endpoint, ['source' => 'dedicated', 'api_key' => $provider . '-fixture-private-key'])
+                ->assertOk()->assertJsonPath('data.active', false);
+            $code = $this->postJson($endpoint . '/verify')->assertOk()->assertJsonPath('data.verified', true)
+                ->assertJsonPath('data.active', false)->json('data.activation_code');
+            $this->postJson($endpoint . '/activate', ['activation_code' => $code])->assertOk()->assertJsonPath('data.active', true);
+        }
+        $this->postJson($root . 'runway/deactivate')->assertOk()->assertJsonPath('data.active', false);
+        $this->getJson($root . 'removebg')->assertOk()->assertJsonPath('data.active', true);
+        Http::assertSent(fn (ProviderRequest $request) => $request->hasHeader('X-Runway-Version', '2024-11-06')
+            && $request->hasHeader('Authorization', 'Bearer runway-fixture-private-key'));
+        Http::assertSent(fn (ProviderRequest $request) => $request->hasHeader('X-Api-Key', 'removebg-fixture-private-key'));
+    }
+
+    public function test_media_submission_respects_activation_and_protects_video_job_ownership()
+    {
+        $this->signIn();
+        $root = '/api/spad-tools/media/';
+        $videoId = '17f20503-6c24-4c16-946b-35dbbce2af2f';
+        Http::fake([
+            'https://api.dev.runwayml.com/v1/image_to_video' => Http::response(['id' => $videoId]),
+            'https://api.dev.runwayml.com/v1/tasks/' . $videoId => Http::response([
+                'status' => 'SUCCEEDED', 'output' => ['https://video.example.test/listing.mp4'],
+            ]),
+            'https://api.remove.bg/v1.0/removebg' => Http::response(base64_decode(self::PNG), 200, ['Content-Type' => 'image/png']),
+        ]);
+        $this->getJson($root . 'status/runway')->assertOk()->assertJsonPath('data.configured', false);
+        $this->postJson($root . 'remove-background')->assertStatus(503);
+        Http::assertNothingSent();
+        foreach (['runway', 'removebg'] as $provider) {
+            $id = SpadToolsApiSettings::PROVIDERS[$provider];
+            DB::table(SpadToolsApiSettings::TABLE)->insert(['id' => $id, 'api_key_encrypted' => Crypt::encryptString($provider . '-key')]);
+            DB::table(SpadToolsApiSettings::TABLE)->where('id', $id)->update([
+                'verified_fingerprint' => SpadToolsApiSettings::connection($provider)['fingerprint'], 'activated_at' => now(),
+            ]);
+        }
+        $file = UploadedFile::fake()->createWithContent('home.png', base64_decode(self::PNG));
+        $body = ['image' => $file, 'consent' => '1'];
+        $this->post($root . 'remove-background', $body, ['Accept' => 'application/json'])
+            ->assertOk()->assertJsonPath('data.png', self::PNG);
+        $job = $this->post($root . 'video', $body + ['brief' => 'حرکت آرام دوربین'], ['Accept' => 'application/json'])
+            ->assertStatus(202)->assertJsonPath('data.status', 'pending')->json('data.id');
+        $this->assertNotSame($videoId, $job);
+        $this->getJson($root . 'video/' . $job)->assertOk()->assertJsonPath('data.status', 'succeeded');
+        $this->signIn();
+        $this->getJson($root . 'video/' . $job)->assertNotFound();
+        Http::assertSentCount(3);
+    }
+
     public function test_catalog_covers_only_configured_text_vision_and_image_tools()
     {
         $this->assertSame(array_merge(range(281, 299), [333]), array_keys(SpadToolAiCatalog::TASKS));

@@ -5,9 +5,13 @@ import "../ai-assistant/assistant-settings.scss";
 
 const endpoint = adminPathApi + "/spad-tools-api";
 
-export default function SpadToolsApiSettings() {
+const services = { openai: "OpenAI", runway: "Runway", removebg: "remove.bg" };
+
+function ProviderSettings({ provider }) {
+  const external = provider !== "openai";
+  const providerEndpoint = external ? endpoint + "/providers/" + provider : endpoint;
   const [state, setState] = useState(null);
-  const [source, setSource] = useState("shared");
+  const [source, setSource] = useState(external ? "dedicated" : "shared");
   const [key, setKey] = useState("");
   const [code, setCode] = useState("");
   const [issuedCode, setIssuedCode] = useState("");
@@ -19,10 +23,10 @@ export default function SpadToolsApiSettings() {
     setError("");
     setIssuedCode("");
     try {
-      const response = await axios({ method, url: endpoint + path, data: payload, timeout: 30000 });
+      const response = await axios({ method, url: providerEndpoint + path, data: payload, timeout: 30000 });
       const { activation_code: issued, ...current } = response.data.data;
       setState(current);
-      setSource(current.source);
+      setSource(external ? "dedicated" : current.source);
       setKey("");
       setCode("");
       setIssuedCode(issued || "");
@@ -37,7 +41,7 @@ export default function SpadToolsApiSettings() {
 
   return <div className="spad-ai-admin" dir="rtl">
     <header className="spad-ai-admin-hero">
-      <div><h1>تنظیمات API ابزارخانه اسپاد</h1><p>اتصال OpenAI، تأیید دسترسی به مدل‌ها و فعال‌سازی دستی ابزارهای وابسته.</p></div>
+      <div><h2>اتصال {services[provider]}</h2><p>تأیید دسترسی و فعال‌سازی دستی ابزارهای وابسته.</p></div>
       <button type="button" disabled={busy} onClick={() => update("get")}>به‌روزرسانی وضعیت</button>
     </header>
     {error && <div className="spad-ai-admin-alert" role="alert">{error}</div>}
@@ -47,23 +51,23 @@ export default function SpadToolsApiSettings() {
           event.preventDefault();
           update("put", "", { source, ...(source === "dedicated" && key ? { api_key: key } : {}) });
         }}>
-          <h2>اتصال OpenAI</h2>
-          <label>منبع کلید<select value={source} disabled={busy} onChange={event => setSource(event.target.value)}>
+          <h2>کلید API</h2>
+          {!external && <label>منبع کلید<select value={source} disabled={busy} onChange={event => setSource(event.target.value)}>
             <option value="shared">استفاده از کلید دستیار هوشمند</option>
             <option value="dedicated">کلید اختصاصی ابزارخانه</option>
-          </select></label>
+          </select></label>}
           {source === "dedicated" && <label>کلید API<input type="password" autoComplete="new-password" value={key} disabled={busy}
-            required={state.source !== "dedicated"} minLength={20} maxLength={300} dir="ltr"
+            required={!state.key_configured || state.source !== "dedicated"} minLength={12} maxLength={300} dir="ltr"
             placeholder={state.source === "dedicated" ? "برای حفظ کلید فعلی خالی بگذارید" : ""}
             onChange={event => setKey(event.target.value)} /></label>}
           <footer className="spad-ai-admin-actions"><button type="submit" disabled={busy}>ذخیرهٔ اتصال</button></footer>
         </form>
         <section className="spad-ai-admin-card">
           <h2>تأیید دسترسی</h2>
-          <dl><dt>مدل متن</dt><dd dir="ltr">{state.text_model}</dd><dt>مدل تصویر</dt><dd dir="ltr">{state.image_model}</dd></dl>
-          <p role="status">{state.active ? "ابزارهای OpenAI فعال‌اند." : state.verified ? "اتصال تأیید شده است. فعال‌سازی دستی لازم است." : "اتصال تأیید نشده است."}</p>
+          {!external && <dl><dt>مدل متن</dt><dd dir="ltr">{state.text_model}</dd><dt>مدل تصویر</dt><dd dir="ltr">{state.image_model}</dd></dl>}
+          <p role="status">{state.active ? `ابزارهای ${services[provider]} فعال‌اند.` : state.verified ? "اتصال تأیید شده است. فعال‌سازی دستی لازم است." : "اتصال تأیید نشده است."}</p>
           <footer className="spad-ai-admin-actions">
-            <button type="button" disabled={busy || !state.key_configured} onClick={() => update("post", "/verify")}>بررسی کلید و دسترسی مدل‌ها</button>
+            <button type="button" disabled={busy || !state.key_configured} onClick={() => update("post", "/verify")}>بررسی کلید و دسترسی</button>
             {state.active && <button type="button" disabled={busy} onClick={() => update("post", "/deactivate")}>غیرفعال‌سازی</button>}
           </footer>
         </section>
@@ -81,4 +85,15 @@ export default function SpadToolsApiSettings() {
     </>}
     {!state && busy && <p role="status">در حال دریافت تنظیمات…</p>}
   </div>;
+}
+
+export default function SpadToolsApiSettings() {
+  const [provider, setProvider] = useState("openai");
+  return <section className="spad-ai-admin" dir="rtl">
+    <h1>تنظیمات API ابزارخانه اسپاد</h1>
+    <label>ارائه‌دهنده <select value={provider} onChange={event => setProvider(event.target.value)}>
+      {Object.entries(services).map(([key, label]) => <option value={key} key={key}>{label}</option>)}
+    </select></label>
+    <ProviderSettings key={provider} provider={provider} />
+  </section>;
 }
