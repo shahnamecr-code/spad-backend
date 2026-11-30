@@ -289,6 +289,81 @@ class SpadToolsAiTest extends TestCase
             && $request['tasks']['convert']['output_format'] === 'docx');
     }
 
+    public static function openAiRoutes(): array
+    {
+        $routes = [];
+        foreach ([281, 282, 288, 289, 291, 292, 293, 294, 295, 296] as $id) {
+            $routes[$id] = [$id, 'images/edits', true, 'image'];
+        }
+        foreach ([283, 284, 285, 286, 287, 290, 299] as $id) {
+            $routes[$id] = [$id, 'images/generations', false, 'image'];
+        }
+        $routes[297] = [297, 'responses', true, 'text'];
+        $routes[298] = [298, 'responses', false, 'text'];
+        $routes[333] = [333, 'responses', true, 'text'];
+
+        return $routes;
+    }
+
+    /** @dataProvider openAiRoutes */
+    public function test_each_openai_tool_calls_its_expected_endpoint(int $id, string $endpoint, bool $reference, string $type): void
+    {
+        $this->signIn();
+        $this->enable();
+        $url = 'https://api.openai.com/v1/' . $endpoint;
+        $response = $type === 'image'
+            ? ['data' => [['b64_json' => self::PNG]]]
+            : ['status' => 'completed', 'output' => [['content' => [['type' => 'output_text', 'text' => 'نتیجه آزمایشی']]]]];
+        Http::fake([$url => Http::response($response), '*' => Http::response([], 500)]);
+        $payload = ['brief' => 'شرح پروژه آزمایشی', 'consent' => '1'];
+        if ($reference) {
+            $payload['image'] = UploadedFile::fake()->createWithContent('reference.png', base64_decode(self::PNG));
+        }
+
+        $this->post(self::ROOT . $id, $payload, ['Accept' => 'application/json'])
+            ->assertOk()->assertJsonPath('data.type', $type);
+        Http::assertSentCount(1);
+        Http::assertSent(fn (ProviderRequest $request) => $request->url() === $url);
+    }
+
+    public static function cloudConvertRoutes(): array
+    {
+        return [
+            329 => [329, 'pdf', 'docx', '%PDF-1.7'],
+            330 => [330, 'docx', 'pdf', "PK\x03\x04"],
+            331 => [331, 'xlsx', 'pdf', "PK\x03\x04"],
+            348 => [348, 'heic', 'jpg', "\x00\x00\x00\x18ftypheic"],
+            361 => [361, 'dwg', 'pdf', 'AC1032'],
+            366 => [366, 'dwg', 'pdf', 'AC1032'],
+            368 => [368, 'dwg', 'dxf', 'AC1032'],
+        ];
+    }
+
+    /** @dataProvider cloudConvertRoutes */
+    public function test_each_cloudconvert_tool_dispatches_its_expected_formats(int $id, string $input, string $output, string $bytes): void
+    {
+        $this->signInAdmin();
+        $cloud = '/api/admin/spad-tools-api/providers/cloudconvert';
+        $url = 'https://api.cloudconvert.com/v2/jobs';
+        Http::fake([
+            $url . '?*' => Http::response(['data' => []]),
+            $url => Http::response(['data' => ['id' => '17f20503-6c24-4c16-946b-35dbbce2af2f']], 201),
+            '*' => Http::response([], 500),
+        ]);
+        $this->putJson($cloud, ['source' => 'dedicated', 'api_key' => 'cloudconvert-fixture-key'])->assertOk();
+        $code = $this->postJson($cloud . '/verify')->assertOk()->json('data.activation_code');
+        $this->postJson($cloud . '/activate', ['activation_code' => $code])->assertOk();
+
+        $this->signIn();
+        $file = UploadedFile::fake()->createWithContent('sample.' . $input, $bytes);
+        $this->post('/api/spad-tools/convert/jobs/' . $id, ['file' => $file, 'consent' => '1'], ['Accept' => 'application/json'])
+            ->assertStatus(202)->assertJsonPath('data.status', 'pending');
+        Http::assertSent(fn (ProviderRequest $request) => $request->url() === $url && $request->method() === 'POST'
+            && $request['tasks']['convert']['input_format'] === $input
+            && $request['tasks']['convert']['output_format'] === $output
+            && $request['tasks']['download']['inline'] === ($id === 361));
+    }
+
     public function test_catalog_covers_only_configured_text_vision_and_image_tools()
     {
         $this->assertSame(array_merge(range(281, 299), [333]), array_keys(SpadToolAiCatalog::TASKS));
