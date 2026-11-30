@@ -32,6 +32,8 @@ class SpadToolsAiTest extends TestCase
             $table->softDeletes();
             $table->timestamps();
         });
+        require_once database_path('migrations/2026_11_30_150000_create_spad_engineering_memberships.php');
+        (new \CreateSpadEngineeringMemberships())->up();
         require_once database_path('migrations/2026_11_03_001000_create_spad_ai_assistant_settings.php');
         (new \CreateSpadAiAssistantSettings())->up();
         require_once database_path('migrations/2026_11_30_120000_create_spad_tools_api_settings.php');
@@ -43,6 +45,7 @@ class SpadToolsAiTest extends TestCase
     private function signIn(): void
     {
         Sanctum::actingAs(User::forceCreate(['mobile' => '09120000000']));
+        $this->postJson('/api/spad-tools/access', ['profession' => 'engineer'])->assertOk();
     }
 
     private function enable(bool $activate = true): void

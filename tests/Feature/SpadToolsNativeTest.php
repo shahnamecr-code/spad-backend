@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Http;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
@@ -12,13 +14,25 @@ class SpadToolsNativeTest extends TestCase
 {
     private const ROOT = '/api/spad-tools/native/';
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Schema::create('users', function (Blueprint $table) {
+            $table->id();
+            $table->string('mobile')->nullable();
+            $table->timestamps();
+        });
+        require_once database_path('migrations/2026_11_30_150000_create_spad_engineering_memberships.php');
+        (new \CreateSpadEngineeringMemberships())->up();
+    }
+
     public function test_authentication_and_file_type_are_validated_before_processing(): void
     {
         Http::fake();
         $this->postJson(self::ROOT . '329')->assertUnauthorized();
-        $user = new User();
-        $user->id = 320;
+        $user = User::forceCreate(['mobile' => '09120000000']);
         Sanctum::actingAs($user);
+        $this->postJson('/api/spad-tools/access', ['profession' => 'engineer'])->assertOk();
         $this->postJson(self::ROOT . '999')->assertNotFound();
         $fake = UploadedFile::fake()->createWithContent('wrong.pdf', 'incorrect signature');
         $this->post(self::ROOT . '329', ['file' => $fake], ['Accept' => 'application/json'])->assertUnprocessable();
@@ -50,9 +64,9 @@ class SpadToolsNativeTest extends TestCase
             368 => ['source.dwg', 'application/dxf', ''],
         ];
         Http::fake();
-        $user = new User();
-        $user->id = 321;
+        $user = User::forceCreate(['mobile' => '09120000000']);
         Sanctum::actingAs($user);
+        $this->postJson('/api/spad-tools/access', ['profession' => 'engineer'])->assertOk();
         foreach ($cases as $tool => $case) {
             if ($tool === 329) $this->travel(11)->minutes();
             [$name, $mime, $signature] = $case;

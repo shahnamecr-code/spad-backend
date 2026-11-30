@@ -15,10 +15,17 @@ use Illuminate\Support\Facades\Route;
 
 require __DIR__ . "/customer/route.php";
 
+Route::prefix('spad-tools/access')->middleware([
+    'auth:sanctum', \App\Http\Middleware\EnsureEngineeringMembership::class . ':customer', 'throttle:30,1,spad-engineering-access',
+])->group(function () {
+    Route::get('/', [\App\Http\Controllers\SpadEngineeringAccessController::class, 'show']);
+    Route::post('/', [\App\Http\Controllers\SpadEngineeringAccessController::class, 'enroll']);
+});
+
 Route::get('spad-tools/rates/{code}', [\App\Http\Controllers\SpadToolsRatesController::class, 'active'])
     ->where('code', '[a-z][a-z0-9-]{0,63}')->middleware('throttle:30,1');
 
-Route::prefix('spad-tools/library')->middleware(['auth:sanctum', 'throttle:30,1'])->group(function () {
+Route::prefix('spad-tools/library')->middleware(['auth:sanctum', \App\Http\Middleware\EnsureEngineeringMembership::class, 'throttle:30,1'])->group(function () {
     $controller = \App\Http\Controllers\SpadToolsLibraryController::class;
     Route::get('/', [$controller, 'index']);
     Route::put('preferences', [$controller, 'savePreferences']);
@@ -26,7 +33,7 @@ Route::prefix('spad-tools/library')->middleware(['auth:sanctum', 'throttle:30,1'
     Route::delete('results/{tool}', [$controller, 'deleteResult'])->whereNumber('tool');
 });
 
-Route::prefix('spad-tools/ai')->middleware('auth:sanctum')->group(function () {
+Route::prefix('spad-tools/ai')->middleware(['auth:sanctum', \App\Http\Middleware\EnsureEngineeringMembership::class])->group(function () {
     Route::get('status', [\App\Http\Controllers\SpadToolsAiController::class, 'status'])->middleware('throttle:20,1');
     Route::post('{tool}', [\App\Http\Controllers\SpadToolsAiController::class, 'run'])
         ->whereNumber('tool')->middleware('throttle:3,1');
@@ -79,7 +86,7 @@ Route::get('has_license',function (){
 });
 
 
-Route::prefix('spad-tools/media')->middleware('auth:sanctum')->group(function () {
+Route::prefix('spad-tools/media')->middleware(['auth:sanctum', \App\Http\Middleware\EnsureEngineeringMembership::class])->group(function () {
     Route::get('status/{provider}', [\App\Http\Controllers\SpadToolsMediaController::class, 'status'])
         ->where('provider', 'runway')->middleware('throttle:20,1,spad-media-config');
     Route::post('video', [\App\Http\Controllers\SpadToolsMediaController::class, 'startVideo'])
@@ -89,4 +96,4 @@ Route::prefix('spad-tools/media')->middleware('auth:sanctum')->group(function ()
 });
 
 Route::post('spad-tools/native/{tool}', [\App\Http\Controllers\SpadToolsNativeController::class, 'run'])
-    ->whereNumber('tool')->middleware(['auth:sanctum', 'throttle:12,10,spad-native-tools']);
+    ->whereNumber('tool')->middleware(['auth:sanctum', \App\Http\Middleware\EnsureEngineeringMembership::class, 'throttle:12,10,spad-native-tools']);
