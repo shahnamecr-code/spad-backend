@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import axios from "axios";
+import RateSettings from "./RateSettings";
 import { adminPathApi } from "../../../constants/defaultValues";
 import "../ai-assistant/assistant-settings.scss";
 
@@ -90,10 +91,11 @@ function ProviderSettings({ provider }) {
 export default function SpadToolsApiSettings() {
   const [provider, setProvider] = useState("openai");
   return <section className="spad-ai-admin" dir="rtl">
-    <h1>تنظیمات API ابزارخانه اسپاد</h1>
-    <label>ارائه‌دهنده <select value={provider} onChange={event => setProvider(event.target.value)}>
+    <h1>تنظیمات ابزارخانهٔ اسپاد</h1>
+    <label>بخش تنظیمات <select value={provider} onChange={event => setProvider(event.target.value)}>
+      <option value="rates">نرخ‌ها و تعرفه‌ها</option>
       {Object.entries(services).map(([key, label]) => <option value={key} key={key}>{label}</option>)}
     </select></label>
-    <ProviderSettings key={provider} provider={provider} />
+    {provider === "rates" ? <RateSettings /> : <ProviderSettings key={provider} provider={provider} />}
   </section>;
 }

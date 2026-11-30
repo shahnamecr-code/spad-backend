@@ -15,7 +15,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 use Laravel\Sanctum\Sanctum;
-use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class SpadToolsAiTest extends TestCase
@@ -68,8 +67,8 @@ class SpadToolsAiTest extends TestCase
         $admin = new Admin();
         $admin->id = 50;
         if ($super) {
-            $role = Role::create(['name' => 'Super Admin', 'title' => 'Super Admin', 'guard_name' => 'admin']);
-            $admin->roles()->attach($role);
+            $roleId = DB::table('roles')->insertGetId(['name' => 'Super Admin', 'title' => 'Super Admin', 'guard_name' => 'admin']);
+            $admin->roles()->attach($roleId);
         }
         $this->actingAs($admin, 'admin');
         Sanctum::actingAs($admin);
