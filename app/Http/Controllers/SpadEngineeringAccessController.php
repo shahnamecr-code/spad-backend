@@ -12,7 +12,11 @@ class SpadEngineeringAccessController extends Controller
         $profession = DB::table('spad_engineering_memberships')
             ->where('user_id', $request->user()->id)->value('profession');
 
-        return response()->json(['data' => ['profession' => $profession]])->header('Cache-Control', 'private, no-store');
+        return response()->json(['data' => [
+            'access' => true,
+            'name' => trim($request->user()->full_name),
+            'profession' => $profession,
+        ]])->header('Cache-Control', 'private, no-store');
     }
 
     public function enroll(Request $request)
