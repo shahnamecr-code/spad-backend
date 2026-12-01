@@ -279,11 +279,18 @@ const data = [
     ],
   },
   {
+    id: "public-site-users",
+    icon: "simple-icon-people",
+    label: "مدیریت کاربران سایت",
+    to: `${adminRoot}/users`,
+    roles: ["Super Admin"],
+  },
+  {
     id: "customers",
     icon: "iconsminds-user",
-    label: "مدیریت مشتریان اسپاد",
+    label: "مخاطبان فروش",
     to: `${adminRoot}/customers`,
-    roles: [UserRole.Admin],
+    roles: ["Super Admin"],
   },
   {
     id: "customer-sms",
@@ -368,6 +375,7 @@ const data = [
     to: `${adminRoot}/settings`,
     roles: [UserRole.Admin],
     subs: [
+      { icon: "simple-icon-grid", label: "مرکز تنظیمات", to: `${adminRoot}/settings`, exactMatch: true },
       {
         icon: "simple-icon-envelope-letter",
         label: "تنظیمات پیامک ایران پیامک",
@@ -377,30 +385,10 @@ const data = [
       {
         icon: "simple-icon-settings",
         id: "main-settings",
-        label: "menu.settings",
+        label: "تنظیمات عمومی سایت",
         to: `${adminRoot}/settings/main`,
       },
-      {
-        icon: "simple-icon-direction",
-        id: "cities",
-        label: "menu.cities",
-        to: `${adminRoot}/settings/cities`,
-      },
-      {
-        icon: "simple-icon-location-pin",
-        id: "regions",
-        label: "menu.regions",
-        to: `${adminRoot}/settings/regions`,
-      },
-      {
-        icon: "simple-icon-people",
-        id: "public-site-users",
-        label: "آمار و فعالیت کاربران",
-        to: `${adminRoot}/settings/user-statistics`,
-        roles: ["Super Admin"],
-      },
-      { icon: "simple-icon-menu", label: "فهرست عناصر سایدبار سایت", to: `${adminRoot}/settings/sidebar-list` },
-      { icon: "simple-icon-plus", label: "افزودن عنصر سایدبار سایت", to: `${adminRoot}/settings/sidebar-post` },
+      { icon: "simple-icon-menu", label: "سایدبار سایت", to: `${adminRoot}/settings/sidebar-list`, matchPaths: [`${adminRoot}/settings/sidebar-post`] },
     ],
   },
   {

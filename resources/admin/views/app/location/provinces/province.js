@@ -21,7 +21,7 @@ const Province = ({match, edit = false, history}) => {
       await axios.put(`${adminPathApi}/location/province/${id}`, values)
         .then(({data}) => {
           NotificationManager.success(data.message, 'موفقیت');
-          history.push(`${adminRoot}/settings/provinces`);
+          history.push(`${adminRoot}/location/provinces`);
         })
         .catch(({response}) => {
           setServerError(response.data.errors);
@@ -30,7 +30,7 @@ const Province = ({match, edit = false, history}) => {
       await axios.post(`${adminPathApi}/location/province`, values)
         .then(({data}) => {
           NotificationManager.success(data.message, 'موفقیت');
-          history.push(`${adminRoot}/settings/provinces`);
+          history.push(`${adminRoot}/location/provinces`);
         })
         .catch(({response}) => {
           setServerError(response.data.errors);

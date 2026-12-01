@@ -19,6 +19,7 @@ use App\Models\User;
 use App\Support\SpadLocation;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
@@ -114,6 +115,15 @@ class UsersController extends Controller
         return response()->json(['status'=>true,'message'=>'کد ورود ارسال شد.']);
     }
 
+    private function createPublicLoginToken(User $user): string
+    {
+        return DB::transaction(function () use ($user) {
+            $token = $user->createToken('token')->plainTextToken;
+            DB::table('users')->where('id', $user->id)->update(['public_last_login_at' => now()]);
+            return $token;
+        });
+    }
+
     /**
      * @OA\Post (
      *      path="/login",
@@ -163,7 +173,7 @@ class UsersController extends Controller
         if(!app(\App\Services\SpadLoginOtp::class)->consume($data['mobile'],(string)$data['code'],$request))
             return response()->json(['status'=>false,'message'=>'کد ورود نامعتبر یا منقضی است.'],422);
         if(is_null($user->phone_verified_at))$user->update(['phone_verified_at'=>now()]);
-        $token=$user->createToken('token')->plainTextToken;
+        $token = $this->createPublicLoginToken($user);
         return response()->json([
             'status' => true,
             'message' => 'ورود با موفقیت انجام شد',
@@ -220,7 +230,7 @@ class UsersController extends Controller
                     'message'=>'ابتدا شماره تلفن خود را تایید کنید'
                 ]);
             }
-            $token = $user->createToken('token')->plainTextToken;
+            $token = $this->createPublicLoginToken($user);
             return response()->json([
                 'status' => true,
                 'message' => 'ورود با موفقیت انجام شد',

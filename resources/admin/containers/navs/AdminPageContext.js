@@ -21,13 +21,16 @@ export default function AdminPageContext({ active, destinations, pathname }) {
         <span aria-current="page">{adminLabel(intl, destination.item)}</span>
       </nav>
       {related.length > 1 && (
-        <nav className="spad-page-context__related" aria-label="صفحات مرتبط">
-          {related.map(({ item, key }) => item.newWindow
-            ? <a key={key} href={item.to} target="_blank" rel="noopener noreferrer">{adminLabel(intl, item)}</a>
-            : <Link key={key} to={item.to} aria-current={item === destination.item ? 'page' : undefined}>
-                <i className={item.icon} aria-hidden="true" />{adminLabel(intl, item)}
-              </Link>)}
-        </nav>
+        <details key={pathname} className="spad-page-context__disclosure">
+          <summary>صفحات مرتبط</summary>
+          <nav className="spad-page-context__related" aria-label="صفحات مرتبط">
+            {related.map(({ item, key }) => item.newWindow
+              ? <a key={key} href={item.to} target="_blank" rel="noopener noreferrer">{adminLabel(intl, item)}</a>
+              : <Link key={key} to={item.to} aria-current={item === destination.item ? 'page' : undefined}>
+                  <i className={item.icon} aria-hidden="true" />{adminLabel(intl, item)}
+                </Link>)}
+          </nav>
+        </details>
       )}
     </header>
   );

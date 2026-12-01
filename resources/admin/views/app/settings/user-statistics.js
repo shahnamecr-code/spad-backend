@@ -5,13 +5,13 @@ import { Link, useHistory, useLocation, useParams } from 'react-router-dom';
 import { adminPathApi, adminRoot } from '../../../constants/defaultValues';
 import './user-statistics.scss';
 
-const directoryPath = `${adminRoot}/settings/user-statistics`;
+const directoryPath = `${adminRoot}/users`;
 const endpoint = `${adminPathApi}/site-usage/directory`;
 const number = new Intl.NumberFormat('fa-IR');
 const date = new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran', dateStyle: 'medium' });
 const time = new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran', timeStyle: 'short' });
 const statusLabels = { active: 'فعال', inactive: 'غیرفعال', archived: 'بایگانی‌شده' };
-const eventTypes = { all: 'همهٔ فعالیت‌ها', page: 'بازدید صفحات', property: 'بازدید ملک‌ها', operation: 'عملیات خدمات' };
+const eventTypes = { all: 'همهٔ فعالیت‌ها', page: 'بازدید صفحات', property: 'بازدید ملک‌ها', operation: 'عملیات خدمات', inquiry: 'استعلام‌ها', order: 'سفارش‌ها' };
 const eventIcons = { page: 'simple-icon-docs', property: 'simple-icon-home', operation: 'simple-icon-check' };
 const metrics = [
   ['accounts', 'کل حساب‌ها', 'simple-icon-people'],
@@ -40,23 +40,38 @@ function useReport(url, search, method = 'get') {
 
   useEffect(() => {
     let active = true;
-    setState((current) => ({ ...current, error: '', loading: true }));
-    const request = method === 'post'
-      ? axios.post(url, Object.fromEntries(new URLSearchParams(search)), { timeout: 15000 })
-      : axios.get(`${url}${search}`, { timeout: 15000 });
-    request.then(({ data }) => {
-      if (active) setState({ data: data.data, error: '', loading: false });
-    }).catch((failure) => {
-      if (!active) return;
-      const messages = {
-        403: 'دسترسی به اطلاعات کاربران فقط برای مدیر اصلی اسپاد فعال است.',
-        404: 'این حساب کاربری پیدا نشد.',
-        422: 'مقادیر فیلترها را بررسی کنید.',
-        429: 'تعداد درخواست‌ها زیاد است. کمی بعد دوباره تلاش کنید.',
-      };
-      setState({ data: null, error: messages[failure?.response?.status] || 'دریافت اطلاعات ممکن نشد.', loading: false });
-    });
-    return () => { active = false; };
+    let inFlight = false;
+    const fetchReport = (background) => {
+      if (inFlight || (background && document.visibilityState !== 'visible')) return;
+      inFlight = true;
+      if (!background) setState((current) => ({ ...current, error: '', loading: true }));
+      const request = method === 'post'
+        ? axios.post(url, Object.fromEntries(new URLSearchParams(search)), { timeout: 15000 })
+        : axios.get(`${url}${search}`, { timeout: 15000 });
+      request.then(({ data }) => {
+        if (active) setState({ data: data.data, error: '', loading: false });
+      }).catch((failure) => {
+        if (!active) return;
+        const status = failure?.response?.status;
+        const messages = {
+          403: 'دسترسی به اطلاعات کاربران فقط برای مدیر اصلی اسپاد فعال است.',
+          404: 'این حساب کاربری پیدا نشد.',
+          422: 'مقادیر فیلترها را بررسی کنید.',
+          429: 'تعداد درخواست‌ها زیاد است. کمی بعد دوباره تلاش کنید.',
+        };
+        setState((current) => ({
+          data: background && ![401, 403, 404].includes(status) ? current.data : null,
+          error: messages[status] || 'دریافت اطلاعات ممکن نشد.',
+          loading: false,
+        }));
+      }).finally(() => { inFlight = false; });
+    };
+    fetchReport(false);
+    const interval = window.setInterval(() => fetchReport(true), 60_000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
   }, [url, search, method, attempt]);
 
   return { ...state, reload: () => setAttempt((value) => value + 1) };
@@ -87,6 +102,31 @@ function Status({ status }) {
   return <span className={`spad-users__status spad-users__status--${status}`}>{statusLabels[status]}</span>;
 }
 
+const operationStatuses = {
+  pending: 'در انتظار', paid: 'پرداخت‌شده', failed: 'ناموفق', refunded: 'مستردشده',
+  pending_payment: 'در انتظار پرداخت', waiting_operator: 'در انتظار اپراتور',
+  processing: 'در حال پردازش', completed: 'تکمیل‌شده', rejected: 'ردشده',
+  cancelled: 'لغوشده', expired: 'منقضی‌شده',
+};
+
+function Presence({ user }) {
+  return <span className={`spad-user-presence${user.online ? ' is-online' : ''}`}>
+    {user.online ? 'آنلاین در ۵ دقیقهٔ اخیر' : user.last_seen_at ? 'غیرآنلاین' : 'حضور ثبت نشده'}
+  </span>;
+}
+
+function Operation({ details }) {
+  return <div className="spad-user-operation">
+    {details.title && <strong>{details.title}</strong>}
+    {details.property_reference && <span>کد پستی ملک <bdi>{details.property_reference}</bdi></span>}
+    {details.inquiry_id && <Link to={`${adminRoot}/inquiries/requests/${details.inquiry_id}`}>پروندهٔ استعلام</Link>}
+    <span>رهگیری <bdi>{details.reference}</bdi></span>
+    <span>{operationStatuses[details.status] || details.status}</span>
+    {details.payment_status && <span>پرداخت {operationStatuses[details.payment_status] || details.payment_status}</span>}
+    <span>{number.format(details.amount)} تومان</span>
+  </div>;
+}
+
 function Directory() {
   const { search, state } = useLocation();
   const history = useHistory();
@@ -113,7 +153,7 @@ function Directory() {
     <>
       <header className="spad-users__hero">
         <div>
-          <h1>آمار و فعالیت کاربران</h1>
+          <h1>مدیریت کاربران سایت</h1>
           <p>حساب‌های سایت اصلی اسپاد، سابقهٔ بازدید و عملیات خدمات هر کاربر</p>
         </div>
         <button type="button" onClick={report.reload} className="spad-users__hero-action">{icon('simple-icon-refresh')} به‌روزرسانی</button>
@@ -153,18 +193,24 @@ function Directory() {
               {Object.entries(statusLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
             </select>
           </label>
+          <label>حضور در سایت
+            <select value={params.get('presence') || 'all'} onChange={(event) => changeFilters({ presence: event.target.value })}>
+              <option value="all">همهٔ کاربران</option><option value="online">آنلاین در ۵ دقیقهٔ اخیر</option>
+            </select>
+          </label>
           <label>ترتیب نمایش
             <select value={params.get('sort') || 'newest'} onChange={(event) => changeFilters({ sort: event.target.value })}>
               <option value="newest">جدیدترین ثبت‌نام</option><option value="oldest">قدیمی‌ترین ثبت‌نام</option>
             </select>
           </label>
         </div>
+        {report.error && report.data && <ReportState {...report} />}
         {report.loading || !report.data ? <ReportState {...report} /> : (
           <>
             {report.data.users.length ? (
               <div className="spad-users__table-scroll" tabIndex={0} role="region" aria-label="جدول حساب‌های کاربری">
                 <table className="spad-users__table">
-                  <thead><tr><th scope="col">کاربر و شناسه</th><th scope="col">شماره تماس و ایمیل</th><th scope="col">وضعیت</th><th scope="col">تاریخ ثبت‌نام</th><th scope="col">آخرین بازدید ثبت‌شده</th></tr></thead>
+                  <thead><tr><th scope="col">کاربر و شناسه</th><th scope="col">شماره تماس و ایمیل</th><th scope="col">وضعیت</th><th scope="col">تاریخ ثبت‌نام</th><th scope="col">آخرین ورود</th><th scope="col">آخرین بازدید ثبت‌شده</th></tr></thead>
                   <tbody>
                     {report.data.users.map((user) => (
                       <tr key={user.id}>
@@ -176,8 +222,9 @@ function Directory() {
                           </Link>
                         </td>
                         <td><bdi>{user.mobile || '—'}</bdi>{user.email && <small><bdi>{user.email}</bdi></small>}</td>
-                        <td><Status status={user.status} /></td>
+                        <td><Status status={user.status} /><Presence user={user} /></td>
                         <td>{formatDateTime(user.registered_at)}</td>
+                        <td>{formatDateTime(user.last_login_at)}</td>
                         <td>{formatDateTime(user.last_view_at)}</td>
                       </tr>
                     ))}
@@ -205,6 +252,8 @@ function Profile({ userId }) {
     ['آخرین تغییر حساب', formatDateTime(user.updated_at)],
     ['تأیید شماره تماس', user.phone_verified_at ? formatDateTime(user.phone_verified_at) : 'تأیید نشده'],
     ['تأیید ایمیل', user.email_verified_at ? formatDateTime(user.email_verified_at) : 'تأیید نشده'],
+    ['آخرین ورود', formatDateTime(user.last_login_at)],
+    ['آخرین حضور ثبت‌شده', formatDateTime(user.last_seen_at)],
     ['آخرین بازدید ثبت‌شده', formatDateTime(user.last_view_at)],
   ];
   if (user?.archived_at) details.push(['بایگانی حساب', formatDateTime(user.archived_at)]);
@@ -217,7 +266,7 @@ function Profile({ userId }) {
           <h1>{user?.name || 'پروندهٔ کاربر'}</h1>
           <p>اطلاعات حساب و تاریخچهٔ فعالیت در سایت اصلی اسپاد</p>
         </div>
-        {user && <Status status={user.status} />}
+        {user && <div className="spad-users__hero-action"><Status status={user.status} /><Presence user={user} /></div>}
       </header>
       {user && <div className="spad-users__metrics" aria-label="خلاصهٔ بازدیدهای ثبت‌شده">
         {[
@@ -250,6 +299,7 @@ function Profile({ userId }) {
             <button type="submit" className="spad-users__button">اعمال بازه</button>
           </form>
           <p className="spad-users__hint">زمان‌ها به وقت تهران است. تاریخچهٔ بازدید از زمان فعال‌شدن ثبت بازدید در دسترس است.</p>
+          {report.error && report.data && <ReportState {...report} />}
           {report.loading || !report.data ? <ReportState {...report} /> : (
             <>
               {report.data.events.length ? (
@@ -259,6 +309,7 @@ function Profile({ userId }) {
                       <span className={`spad-users__event-icon spad-users__event-icon--${event.kind}`}>{icon(eventIcons[event.kind])}</span>
                       <div>
                         <strong>{event.label}</strong>
+                        {event.operation && <Operation details={event.operation} />}
                         {event.property_id && <div className="spad-users__event-property">
                           {event.property_url ? <a href={`https://spad.estate${event.property_url}`} target="_blank" rel="noreferrer">{event.property_title || 'مشاهدهٔ آگهی'}</a> : (event.property_title || 'آگهی در دسترس نیست')}
                           <small>شناسهٔ ملک {number.format(event.property_id)}</small>

@@ -9,7 +9,7 @@ const AxiosInterceptor = ({children, currentUser, shopId, leaveUser}) => {
     const reqInterceptor = axios.interceptors.request.use(
       (requestConfig) => {
         if (currentUser) {
-          if (currentUser.shop_id == null) {
+          if (currentUser.shop_id == null && shopId?.value != null) {
             requestConfig.headers.shopId = shopId.value;
           }
         }
@@ -18,7 +18,7 @@ const AxiosInterceptor = ({children, currentUser, shopId, leaveUser}) => {
     const resInterceptor = axios.interceptors.response.use(
       (response) => (response),
       (error) => {
-        switch (error.response.status) {
+        switch (error.response?.status) {
           case 403:
             history.push("/spad-admin/error", {status: error.response.status});
             break;

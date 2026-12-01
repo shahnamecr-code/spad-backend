@@ -2,7 +2,7 @@ import menuItems from '../../constants/menu';
 
 const sections = [
   { title: 'نمای کلی', ids: ['dashboards'] },
-  { title: 'املاک و مشتریان', ids: ['advertisement', 'property-acceptance', 'crm', 'customers', 'customer-sms', 'partner-panels', 'forms'] },
+  { title: 'املاک و مشتریان', ids: ['advertisement', 'property-acceptance', 'crm', 'public-site-users', 'customers', 'customer-sms', 'partner-panels', 'forms'] },
   { title: 'خدمات و تراکنش‌ها', ids: ['inquiries', 'property-affairs', 'mortgage', 'building-management', 'property-auctions', 'wallets', 'online-renovation', 'top-builders', 'home-services', 'raffles', 'material-prices'] },
   { title: 'محتوا و ارتباطات', ids: ['blogs', 'media_management', 'whatsapp-market', 'ai-assistant'] },
   { title: 'مدیریت سامانه', ids: ['settings', 'operators', 'advertisement-settings', 'locations', 'web-services', 'license'] },
@@ -18,8 +18,13 @@ export function canSeeAdminItem(item, user) {
 }
 
 export function adminSections(user) {
+  const seen = new Set();
   const visibleItems = (items) => items.filter((item) => canSeeAdminItem(item, user)).flatMap((item) => {
-    if (!item.subs?.length) return item.to ? [item] : [];
+    if (!item.subs?.length) {
+      if (!item.to || seen.has(item.to)) return [];
+      seen.add(item.to);
+      return [item];
+    }
     const subs = visibleItems(item.subs);
     return subs.length ? [{ ...item, subs }] : [];
   });
@@ -58,11 +63,11 @@ export function activeAdminDestination(destinations, location) {
   let active = null;
   let best = -1;
   destinations.forEach((destination) => {
-    const { to, newWindow, matchPaths = [] } = destination.item;
+    const { to, newWindow, exactMatch, matchPaths = [] } = destination.item;
     if (!to?.startsWith('/') || newWindow) return;
     const [path, query] = to.split('?');
     const exact = location.pathname === path;
-    const naturalMatch = exact || location.pathname.startsWith(path + '/');
+    const naturalMatch = exact || (!exactMatch && location.pathname.startsWith(path + '/'));
     const alias = matchPaths.find((prefix) => location.pathname === prefix || location.pathname.startsWith(prefix + '/'));
     if (!naturalMatch && !alias) return;
     if (query && (!exact || !Array.from(new URLSearchParams(query)).every(([key, value]) => (

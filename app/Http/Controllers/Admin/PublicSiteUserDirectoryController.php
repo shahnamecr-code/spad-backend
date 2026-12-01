@@ -17,14 +17,19 @@ class PublicSiteUserDirectoryController extends Controller
 {
     private const VIEWS = 'spad_public_site_page_views';
     private const PRESENCE_MINUTES = 5;
+    private const ORDERS = [
+        'raffle_orders' => 'سفارش قرعه‌کشی',
+        'property_deposit_orders' => 'سفارش بیعانهٔ ملک',
+    ];
     private const ACTIONS = PublicSiteUserStatsController::ACTIVITIES + [
         'users' => 'ایجاد حساب اسپاد',
         'meetings' => 'ثبت درخواست بازدید حضوری',
         'advertisements' => 'ثبت آگهی ملک',
-    ];
+    ] + self::ORDERS;
     private const USER_COLUMNS = [
         'id', 'first_name', 'last_name', 'mobile', 'email', 'status', 'created_at',
         'updated_at', 'deleted_at', 'phone_verified_at', 'email_verified_at',
+        'public_last_login_at', 'public_last_seen_at',
     ];
 
     public function overview(Request $request)
@@ -65,8 +70,7 @@ class PublicSiteUserDirectoryController extends Controller
                 'presence_minutes' => self::PRESENCE_MINUTES,
                 'summary' => [
                     'registrations' => (int) $registrations->get($today->toDateString(), 0),
-                    'online' => $hasViews ? (clone $views)->whereBetween('created_at', [$now->copy()->subMinutes(self::PRESENCE_MINUTES), $now])
-                        ->distinct()->count('user_id') : null,
+                    'online' => User::query()->where('public_last_seen_at', '>=', $now->copy()->subMinutes(self::PRESENCE_MINUTES))->count(),
                     'active_accounts' => $hasViews ? (int) ($row->accounts ?? 0) : null,
                     'page_views' => $hasViews ? (int) ($row->total ?? 0) - (int) ($row->properties ?? 0) : null,
                     'property_views' => $hasViews ? (int) ($row->properties ?? 0) : null,
@@ -85,6 +89,7 @@ class PublicSiteUserDirectoryController extends Controller
             'registered' => 'sometimes|in:all,today,week,month',
             'status' => 'sometimes|in:all,active,inactive,archived',
             'sort' => 'sometimes|in:newest,oldest',
+            'presence' => 'sometimes|in:all,online',
         ]);
 
         $today = now('Asia/Tehran')->startOfDay();
@@ -124,6 +129,10 @@ class PublicSiteUserDirectoryController extends Controller
             $query->whereNull('deleted_at')->where('status', $status === 'active' ? User::APPROVED : User::REJECTED);
         }
 
+        if (($filters['presence'] ?? 'all') === 'online') {
+            $query->whereNull('deleted_at')->where('public_last_seen_at', '>=', now('Asia/Tehran')->subMinutes(self::PRESENCE_MINUTES));
+        }
+
         if ($hasViews) {
             $query->addSelect(['last_view_at' => DB::table(self::VIEWS)->select('created_at')
                 ->whereColumn('user_id', 'users.id')->orderByDesc('created_at')->limit(1)]);
@@ -154,7 +163,7 @@ class PublicSiteUserDirectoryController extends Controller
         abort_if(strlen($userId) > 20, 404);
         $filters = $request->validate([
             'page' => 'sometimes|integer|min:1',
-            'kind' => 'sometimes|in:all,page,property,operation',
+            'kind' => 'sometimes|in:all,page,property,operation,inquiry,order',
             'from' => 'nullable|date_format:Y-m-d',
             'to' => ['nullable', 'date_format:Y-m-d', $request->filled('from') ? 'after_or_equal:from' : 'sometimes'],
         ]);
@@ -177,7 +186,7 @@ class PublicSiteUserDirectoryController extends Controller
         };
 
         $timeline = null;
-        if ($views && $kind !== 'operation') {
+        if ($views && in_array($kind, ['all', 'page', 'property'], true)) {
             $timeline = $restrictDates($views)->select('id', 'created_at', 'page', 'property_id')
                 ->selectRaw("'view' AS source");
             if ($kind === 'page') {
@@ -186,27 +195,33 @@ class PublicSiteUserDirectoryController extends Controller
                 $timeline->whereNotNull('property_id');
             }
         }
-        if ($kind === 'all' || $kind === 'operation') {
-            foreach (array_keys(self::ACTIONS) as $table) {
-                if (!Schema::hasTable($table)) {
-                    continue;
-                }
-                $records = DB::table($table);
-                if ($table === 'advertisements') {
-                    $records->where('writable_type', $user->getMorphClass())->where('writable_id', $user->id);
-                } else {
-                    $records->where($table === 'users' ? 'id' : 'user_id', $user->id);
-                }
-                $operation = $restrictDates($records)
-                    ->select('id', 'created_at')->selectRaw('NULL AS page, NULL AS property_id, ? AS source', [$table]);
-                $timeline = $timeline ? $timeline->unionAll($operation) : $operation;
+        $sources = [
+            'all' => array_keys(self::ACTIONS),
+            'operation' => array_keys(self::ACTIONS),
+            'inquiry' => ['inquiry_requests'],
+            'order' => array_keys(self::ORDERS),
+        ];
+        foreach ($sources[$kind] ?? [] as $table) {
+            if (!Schema::hasTable($table)) {
+                continue;
             }
+            $records = DB::table($table);
+            if ($table === 'advertisements') {
+                $records->where('writable_type', $user->getMorphClass())->where('writable_id', $user->id);
+            } else {
+                $records->where($table === 'users' ? 'id' : 'user_id', $user->id);
+            }
+            $operation = $restrictDates($records)
+                ->select('id', 'created_at')->selectRaw('NULL AS page, NULL AS property_id, ? AS source', [$table]);
+            $timeline = $timeline ? $timeline->unionAll($operation) : $operation;
         }
 
         $activity = $timeline ? DB::query()->fromSub($timeline, 'activity')
             ->orderByDesc('created_at')->orderBy('source')->orderByDesc('id')->paginate(30) : null;
         $events = $activity ? $activity->getCollection() : collect();
-        $propertyIds = $events->pluck('property_id')->filter()->unique()->values();
+        $details = $this->operationDetails($events, $user);
+        $propertyIds = $events->pluck('property_id')->merge(collect($details)->pluck('property_id'))
+            ->filter()->unique()->values();
         $properties = $propertyIds->isEmpty() ? collect() : Advertisement::query()
             ->whereKey($propertyIds->all())->with(['properties' => fn ($query) => $query->where('property_slug', 'title')])
             ->get(['id', 'status'])->keyBy('id');
@@ -219,16 +234,20 @@ class PublicSiteUserDirectoryController extends Controller
                 'property_views' => $totals ? (int) $totals->property_views : null,
                 'properties' => $totals ? (int) $totals->properties : null,
             ],
-            'events' => $events->map(static function ($event) use ($properties) {
-                $property = $properties->get($event->property_id);
+            'events' => $events->map(static function ($event) use ($properties, $details) {
+                $eventId = $event->source . ':' . $event->id;
+                $operation = $details[$eventId] ?? null;
+                $propertyId = $event->property_id ?? ($operation['property_id'] ?? null);
+                $property = $properties->get($propertyId);
                 $title = $property ? $property->properties->first() : null;
                 return [
-                    'id' => $event->source . ':' . $event->id,
-                    'kind' => $event->property_id ? 'property' : ($event->source === 'view' ? 'page' : 'operation'),
+                    'id' => $eventId,
+                    'kind' => $event->source === 'view' ? ($propertyId ? 'property' : 'page') : 'operation',
                     'label' => $event->source === 'view' ? (PublicSitePages::LABELS[$event->page] ?? $event->page) : self::ACTIONS[$event->source],
                     'at' => Carbon::parse($event->created_at, 'Asia/Tehran')->toIso8601String(),
                     'page' => $event->page,
-                    'property_id' => $event->property_id,
+                    'property_id' => $propertyId,
+                    'operation' => $operation,
                     'property_title' => $title ? ($title->text_value ?: $title->textarea_value) : null,
                     'property_url' => $property && (int) $property->status === Advertisement::APPROVED ? '/property/' . $property->id : null,
                 ];
@@ -237,6 +256,48 @@ class PublicSiteUserDirectoryController extends Controller
             'pages' => $activity ? $activity->lastPage() : 1,
             'total' => $activity ? $activity->total() : 0,
         ]);
+    }
+
+    private function operationDetails($events, User $user): array
+    {
+        $details = [];
+        foreach ($events->groupBy('source') as $source => $rows) {
+            if ($source === 'inquiry_requests') {
+                $requests = \App\Models\InquiryRequest::query()->where('user_id', $user->id)
+                    ->whereKey($rows->pluck('id')->all())->with('service:id,title')
+                    ->get(['id', 'inquiry_service_id', 'reference', 'status', 'payment_status', 'amount', 'input_data']);
+                foreach ($requests as $item) {
+                    $inputs = $item->input_data ?? [];
+                    $property = filter_var($inputs['advertisement_id'] ?? $inputs['property_id'] ?? null, FILTER_VALIDATE_INT);
+                    $postalCode = $inputs['postalCode'] ?? $inputs['postal_code'] ?? null;
+                    $details[$source . ':' . $item->id] = [
+                        'inquiry_id' => $item->id,
+                        'property_reference' => is_scalar($postalCode) && preg_match('/^[0-9۰-۹٠-٩]{10}$/u', (string) $postalCode) ? (string) $postalCode : null,
+                        'title' => optional($item->service)->title, 'reference' => $item->reference,
+                        'status' => $item->status, 'payment_status' => $item->payment_status,
+                        'amount' => (int) $item->amount, 'property_id' => $property > 0 ? $property : null,
+                    ];
+                }
+            } elseif (isset(self::ORDERS[$source])) {
+                $orders = DB::table($source)->where($source . '.user_id', $user->id)
+                    ->whereIn($source . '.id', $rows->pluck('id'))
+                    ->select($source . '.id', $source . '.tracking_code', $source . '.status', $source . '.amount');
+                if ($source === 'raffle_orders') {
+                    $orders->leftJoin('property_raffles', 'property_raffles.id', '=', 'raffle_orders.raffle_id')
+                        ->addSelect('property_raffles.advertisement_id');
+                } else {
+                    $orders->addSelect('property_deposit_orders.advertisement_id');
+                }
+                foreach ($orders->get() as $item) {
+                    $details[$source . ':' . $item->id] = [
+                        'reference' => $item->tracking_code, 'status' => $item->status,
+                        'amount' => (int) $item->amount, 'property_id' => $item->advertisement_id,
+                    ];
+                }
+            }
+        }
+
+        return $details;
     }
 
     private function authorizeSuperAdmin(Request $request): void
@@ -261,6 +322,10 @@ class PublicSiteUserDirectoryController extends Controller
             'email_verified_at' => optional($user->email_verified_at)->toIso8601String(),
             'phone_verified_at' => $this->timestamp($user->phone_verified_at),
             'last_view_at' => $this->timestamp($user->last_view_at),
+            'last_login_at' => $this->timestamp($user->public_last_login_at),
+            'last_seen_at' => $this->timestamp($user->public_last_seen_at),
+            'online' => !$user->trashed() && $user->public_last_seen_at
+                && Carbon::parse($user->public_last_seen_at, 'Asia/Tehran')->gte(now('Asia/Tehran')->subMinutes(self::PRESENCE_MINUTES)),
         ];
     }
 

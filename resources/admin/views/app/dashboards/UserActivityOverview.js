@@ -102,7 +102,7 @@ export default function UserActivityOverview() {
             aria-label="به‌روزرسانی آمار کاربران" title="به‌روزرسانی آمار کاربران">
             <i className="simple-icon-refresh" aria-hidden="true" />
           </button>
-          <Link to={`${adminRoot}/settings/user-statistics`}>آمار و فعالیت کاربران <i className="simple-icon-arrow-left" aria-hidden="true" /></Link>
+          <Link to={`${adminRoot}/users`}>آمار و فعالیت کاربران <i className="simple-icon-arrow-left" aria-hidden="true" /></Link>
         </div>
       </header>
       <dl className="spad-user-overview__metrics">

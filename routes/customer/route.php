@@ -146,3 +146,7 @@ Route::post('site-usage/visit', [\App\Http\Controllers\PublicSiteVisitController
 Route::post('site-usage/page-view', \App\Http\Controllers\PublicSitePageViewController::class)
     ->withoutMiddleware('throttle:api')
     ->middleware(['auth:sanctum', 'throttle:45,1,spad-public-page-view']);
+
+Route::post('site-usage/presence', [\App\Http\Controllers\PublicSitePageViewController::class, 'presence'])
+    ->withoutMiddleware('throttle:api')
+    ->middleware(['auth:sanctum', 'throttle:20,1,spad-public-presence']);

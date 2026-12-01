@@ -1,6 +1,6 @@
 import React from 'react';
 import {Redirect, Route, useHistory} from 'react-router-dom';
-import {isAuthGuardActive} from '../constants/defaultValues';
+import {adminRoot, isAuthGuardActive} from '../constants/defaultValues';
 import axios from "axios";
 
 const ProtectedRoute = ({component: Component, roles = undefined, currentUser, checkUser, userLoading, ...rest}) => {
@@ -21,7 +21,7 @@ const ProtectedRoute = ({component: Component, roles = undefined, currentUser, c
           return (
             <Redirect
               to={{
-                pathname: '/unauthorized',
+                pathname: `${adminRoot}/unauthorized`,
                 state: {from: props.location},
               }}
             />

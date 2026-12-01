@@ -76,7 +76,7 @@ const TopNav = ({ history, logoutUserAction, user, active, showNavigation, menuO
           <Link to={`${adminRoot}/crm/add-customer`} className="spad-console-icon-button" title="افزودن درخواست" aria-label="افزودن درخواست">
             <i className="simple-icon-user-follow" aria-hidden="true" />
           </Link>
-          {superAdmin && <Link to={`${adminRoot}/settings/main`} className="spad-console-icon-button" title="تنظیمات" aria-label="تنظیمات">
+          {superAdmin && <Link to={`${adminRoot}/settings`} className="spad-console-icon-button" title="تنظیمات" aria-label="تنظیمات">
             <i className="simple-icon-settings" aria-hidden="true" />
           </Link>}
           <button type="button" className="spad-console-icon-button" onClick={toggleFullscreen} title="تمام‌صفحه"

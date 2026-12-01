@@ -1,0 +1,197 @@
+@font-face {
+  font-family: 'SPAD IRANSans';
+  src: url('/assets/fonts/iransans/IRANSansWeb-FaNum.woff') format('woff');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'SPAD IRANSans';
+  src: url('/assets/fonts/iransans/IRANSansWeb-FaNum_Medium.woff') format('woff');
+  font-weight: 500 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'SPAD IRANSans';
+  src: url('/assets/fonts/iransans/IRANSansWeb-FaNum_Bold.woff') format('woff');
+  font-weight: 700 900;
+  font-display: swap;
+}
+
+#app-container.spad-admin-shell.spad-console,
+.spad-admin-auth-page,
+body.spad-profile-admin-body {
+  --spad-profile-ink: #1d4868;
+  --spad-profile-blue: #087fc8;
+  --spad-profile-line: #ddebf5;
+  --spad-profile-canvas: #f3f9fe;
+  --spad-profile-hero: radial-gradient(circle at 74% 13%, #238dd05e, transparent 42%),
+    linear-gradient(112deg, #052d60, #076cb5 62%, #108cc9);
+  --console-ink: var(--spad-profile-ink);
+  --console-blue: var(--spad-profile-blue);
+  --console-canvas: var(--spad-profile-canvas);
+  --console-line: var(--spad-profile-line);
+  font-family: 'SPAD IRANSans', Tahoma, sans-serif !important;
+
+  :is(h1, h2, h3, h4, h5, h6, p, button, input, select, textarea, label, .btn, .form-control, table, td, th) {
+    font-family: inherit !important;
+  }
+}
+
+.spad-admin-shell.spad-console {
+  .spad-console-sidebar {
+    background: #fff;
+    border-inline-end: 1px solid var(--console-line);
+    color: var(--console-ink);
+    scrollbar-color: #b7d5eb #f2f8fc;
+  }
+
+  .spad-console-side-heading {
+    background: linear-gradient(145deg, #f1f9ff, #fff);
+    border-radius: 12px;
+    color: var(--console-ink);
+  }
+
+  .spad-console-nav-section {
+    border-color: var(--console-line);
+    h2 { color: #456b89; }
+    .spad-console-nav-children { border-color: var(--console-line); }
+  }
+
+  .spad-console-nav-item {
+    min-block-size: 41px;
+    border-radius: 10px;
+    color: var(--console-ink);
+    > i:first-child { color: #2374a4; }
+    &:hover, &.is-active { background: #f1f9ff; color: #075a92; border-color: var(--console-line); }
+    &[aria-current='page'] {
+      background: #e6f4ff;
+      color: #075a92;
+      border-inline-start: 3px solid var(--console-blue);
+    }
+  }
+
+  .spad-console-shortcuts a {
+    color: var(--console-ink);
+    background: #edf7ff;
+    border-color: var(--console-line);
+    i { color: #2374a4; }
+  }
+
+  .spad-console-main .dashboard-wrapper {
+    :is(.card, .modal-content, .list-group) {
+      border-radius: 18px !important;
+      border-color: var(--spad-profile-line) !important;
+      box-shadow: 0 9px 24px #0a61900e !important;
+    }
+
+    :is(.form-control, .custom-select, input:not([type]), input:is([type='text'], [type='email'], [type='number'], [type='search'], [type='date'], [type='password'], [type='tel'], [type='url']), textarea, select) {
+      border-radius: 10px !important;
+      border-color: var(--spad-profile-line) !important;
+      max-inline-size: 100%;
+    }
+
+    :is(.btn, button) { border-radius: 10px; }
+    .btn-primary {
+      background: #0874b7 !important;
+      border-color: #0874b7 !important;
+      color: #fff !important;
+    }
+    .btn-primary:hover:not(:disabled) { background: #065e96 !important; }
+    :is(.table, .spad-users__table) th { background: #f0f8ff; color: var(--spad-profile-ink); }
+    :is(.table, .spad-users__table) :is(td, th) { border-color: var(--spad-profile-line); }
+  }
+
+  .spad-users__hero, .spad-profile-hero { background: var(--spad-profile-hero); }
+}
+
+.spad-admin-auth-page {
+  background: var(--spad-profile-canvas);
+
+  .spad-admin-login-card {
+    border: 1px solid var(--spad-profile-line);
+    border-radius: 24px;
+    box-shadow: 0 16px 38px #07497722;
+  }
+
+  .spad-admin-login-visual { background: var(--spad-profile-hero); }
+  .spad-admin-login-field .form-control { border-color: var(--spad-profile-line) !important; border-radius: 10px !important; }
+  .spad-admin-login-submit { background: #0874b7 !important; border-radius: 10px !important; }
+  .spad-admin-login-submit:hover { background: #065e96 !important; }
+}
+
+body.spad-profile-admin-body .modal {
+  .modal-content { border: 1px solid var(--spad-profile-line); border-radius: 18px; }
+  :is(.modal-header, .modal-footer) { border-color: var(--spad-profile-line); }
+  :is(.form-control, .btn) { border-radius: 10px; }
+}
+
+.spad-profile-hero {
+  padding: clamp(20px, 4vw, 36px);
+  margin-block-end: 18px;
+  border-radius: 22px;
+  color: #fff;
+  h1 { color: inherit; margin: 0 0 8px; }
+  p { color: #e3f3ff; margin: 0; }
+}
+
+.spad-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 12px;
+}
+
+.spad-settings-link {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-block-size: 64px;
+  padding: 14px;
+  border: 1px solid var(--spad-profile-line);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--spad-profile-ink);
+  small { display: block; color: #456b89; }
+  &:hover { background: #f1f9ff; text-decoration: none; }
+}
+
+.spad-page-display {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-block: 8px 14px;
+  color: var(--spad-profile-ink);
+  select { border: 1px solid var(--spad-profile-line); border-radius: 8px; padding: 5px 8px; background: #fff; }
+}
+
+.spad-admin-shell.spad-console[data-density='compact'] .dashboard-wrapper {
+  :is(.table, .spad-users__table) :is(td, th) { padding-block: 6px !important; }
+  :is(.form-group, .form-row) { margin-block-end: 8px !important; }
+}
+
+.spad-user-presence { display: block; margin-block-start: 4px; color: #456b89; }
+.spad-user-presence.is-online { color: #17684d; font-weight: 700; }
+.spad-user-operation { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-block: 5px; }
+.spad-user-operation span { color: #456b89; }
+
+.spad-settings-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block-end: 20px;
+}
+
+.spad-panel-status {
+  background: var(--spad-profile-hero);
+  max-inline-size: 40rem;
+  margin-inline: auto;
+  .btn { margin-block-start: 18px; }
+}
+
+.spad-page-context__disclosure {
+  summary {
+    color: #155e8c;
+    cursor: pointer;
+    padding-block: 6px;
+  }
+}

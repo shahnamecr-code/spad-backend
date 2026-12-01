@@ -29,7 +29,7 @@ const City = ({match, edit = false, history}) => {
       await axios.put(`${adminPathApi}/location/city/${id}`, values)
         .then(({data}) => {
           NotificationManager.success(data.message, 'موفقیت');
-          history.push(`${adminRoot}/settings/cities`);
+          history.push(`${adminRoot}/location/cities`);
         })
         .catch(({response}) => {
           setServerError(response.data.errors);
@@ -38,7 +38,7 @@ const City = ({match, edit = false, history}) => {
       await axios.post(`${adminPathApi}/location/city`, values)
         .then(({data}) => {
           NotificationManager.success(data.message, 'موفقیت');
-          history.push(`${adminRoot}/settings/cities`);
+          history.push(`${adminRoot}/location/cities`);
         })
         .catch(({response}) => {
           setServerError(response.data.errors);

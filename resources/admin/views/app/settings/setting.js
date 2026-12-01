@@ -1,50 +1,14 @@
-import React, { Suspense, useState } from "react";
+import React, { useEffect, useState } from "react";
 import axios from "axios";
-import {
-  TabContent,
-  TabPane,
-  Nav,
-  NavItem,
-  NavLink,
-  Row,
-  Card,
-  CardBody,
-  CardTitle,
-  FormGroup,
-  Label,
-  Input,
-  CustomInput,
-  CardSubtitle,
-  CardText,
-  Button,
-  Modal,
-  ModalHeader,
-  ModalBody,
-  ModalFooter,
-} from "reactstrap";
-import { Colxx, Separator } from "../../../components/common/CustomBootstrap";
-import Breadcrumb from "../../../containers/navs/Breadcrumb";
-import { Field, Form, Formik } from "formik";
-import {
-  FormikCheckboxGroup,
-  FormikReactSelect,
-  FormikSwitch,
-  FormikRadioButtonGroup,
-} from "../../../containers/form-validations/FormikFields";
-import tabs from "./setting_tab";
-
-const AssistantSettings = React.lazy(() => import("../ai-assistant/AssistantSettings"));
-const PublicSiteUserStats = React.lazy(() => import("./PublicSiteUserStats"));
-const extraTabs = { "public-user-stats": "آمار کاربران", "openai-api": "API چت جی‌بی‌تی" };
-
-import classnames from "classnames";
+import { Button, Card, CardBody } from "reactstrap";
+import { Form, Formik } from "formik";
 import CustomAttribute from "../../../components/CustomAttribute";
 import { adminPathApi } from "../../../constants/defaultValues";
 import { NotificationManager } from "../../../components/common/react-notifications";
 
 const Subs = ({ subs, group, init }) => {
   const save = (values) => {
-    axios
+    return axios
       .post(`${adminPathApi}/settings/${group}`, values)
       .then((res) => res.data)
       .then((data) => {
@@ -68,7 +32,7 @@ const Subs = ({ subs, group, init }) => {
           );
         }
       })
-      .catch((error) => {
+      .catch(() => {
         NotificationManager.error(
           "خطایی در ارسال اطلاعات رخ داده است",
           null,
@@ -89,6 +53,7 @@ const Subs = ({ subs, group, init }) => {
         setFieldTouched,
         values,
         getFieldMeta,
+        isSubmitting,
       }) => (
         <Form>
           {subs.map((sub, i) => {
@@ -105,7 +70,7 @@ const Subs = ({ subs, group, init }) => {
               />
             );
           })}
-          <Button type={"submit"} className="float-left">
+          <Button type="submit" color="primary" disabled={isSubmitting}>
             ذخیره تنظیمات
           </Button>
         </Form>
@@ -114,90 +79,63 @@ const Subs = ({ subs, group, init }) => {
   );
 };
 
-const Settings = ({ match }) => {
-  const [activeTab, setActiveTab] = useState(false);
-  const [tabs, setTabs] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [init, setInit] = useState({});
+function useSettings(path) {
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState({ path: null });
+  useEffect(() => {
+    if (!path) return undefined;
+    let active = true;
+    setResult({ path });
+    axios.get(`${adminPathApi}/settings/${path}`, { timeout: 15000 })
+      .then(({ data }) => { if (active) setResult({ path, data: data || {} }); })
+      .catch(() => { if (active) setResult({ path, error: true }); });
+    return () => { active = false; };
+  }, [path, attempt]);
 
-  const toggle = (tabid) => {
-    if (activeTab !== tabid) setActiveTab(tabid);
-  };
+  return { ...(result.path === path ? result : {}), retry: () => setAttempt((value) => value + 1) };
+}
 
-  React.useEffect(() => {
-    axios
-      .get(`${adminPathApi}/settings/all-setting-tabs`)
-      .then((res) => res.data)
-      .then((data) => {
-        setTabs(data);
-        setActiveTab(Object.keys(data)[0]);
-        setLoading(false);
-      });
-  }, []);
+function SettingsFeedback({ error, retry }) {
+  return error ? (
+    <div role="alert">
+      <p>دریافت تنظیمات ممکن نشد.</p>
+      <Button type="button" onClick={retry}>تلاش دوباره</Button>
+    </div>
+  ) : <p role="status">در حال بارگذاری تنظیمات…</p>;
+}
 
-  React.useEffect(() => {
-    if (activeTab && !Object.prototype.hasOwnProperty.call(extraTabs, activeTab)) {
-      axios
-        .get(`${adminPathApi}/settings/${activeTab}`)
-        .then((res) => res.data)
-        .then((data) => {
-          setInit(data ? data : {});
-        });
-    }
-  }, [activeTab]);
+function SettingsGroup({ group, fields }) {
+  const result = useSettings(group);
+  return result.data
+    ? <Subs subs={fields} group={group} init={result.data} />
+    : <SettingsFeedback {...result} />;
+}
 
-  if (loading) {
-    return <div className="loading" />;
-  }
+export default function Settings() {
+  const [selection, setSelection] = useState(null);
+  const result = useSettings("all-setting-tabs");
+  if (!result.data) return <SettingsFeedback {...result} />;
+
+  const groups = Object.keys(result.data);
+  const active = groups.includes(selection) ? selection : groups[0];
 
   return (
-    <div className="spad-v9-settings-page">
-      <Breadcrumb heading="menu.settings" match={match} />
-      <Separator className="mb-5" />
-      <Row>
-        <Colxx md="12">
-          <Card>
-            <Nav tabs className="spad-v9-settings-tabs">
-              {Object.keys(tabs).map((index) => (
-                <NavItem>
-                  <NavLink
-                    className={classnames({ active: activeTab === index })}
-                    onClick={() => {
-                      toggle(index);
-                    }}
-                  >
-                    {tabs[index].name}
-                  </NavLink>
-                </NavItem>
-              ))}
-              {Object.entries(extraTabs).map(([id, name]) => (
-                <NavItem key={id}>
-                  <NavLink tag="button" type="button" className={classnames({ active: activeTab === id })} onClick={() => toggle(id)}>
-                    {name}
-                  </NavLink>
-                </NavItem>
-              ))}
-            </Nav>
-            <CardBody>
-              {Object.prototype.hasOwnProperty.call(extraTabs, activeTab) ? (
-                <Suspense fallback={<p role="status">در حال بارگذاری…</p>}>
-                  {activeTab === "openai-api" ? <AssistantSettings /> : <PublicSiteUserStats />}
-                </Suspense>
-              ) : (
-              <TabContent activeTab={activeTab}>
-                {Object.keys(tabs).map((index) => (
-                  <TabPane tabId={index}>
-                    <Subs subs={tabs[index].subs} group={index} init={init} />
-                  </TabPane>
-                ))}
-              </TabContent>
-              )}
-            </CardBody>
-          </Card>
-        </Colxx>
-      </Row>
-    </div>
+    <section aria-labelledby="spad-main-settings">
+      <header className="spad-profile-hero">
+        <h1 id="spad-main-settings">تنظیمات عمومی سایت</h1>
+      </header>
+      {active ? <Card><CardBody>
+        <div className="spad-settings-tabs" role="group" aria-label="گروه‌های تنظیمات">
+          {groups.map((group) => (
+            <button type="button" key={group} aria-pressed={active === group}
+              className={`btn ${active === group ? "btn-primary" : "btn-light"}`}
+              onClick={() => setSelection(group)}>
+              {result.data[group].name}
+            </button>
+          ))}
+        </div>
+        <SettingsGroup key={active} group={active} fields={result.data[active].subs || []} />
+      </CardBody></Card> : <p role="status">گروه تنظیماتی برای این حساب تعریف نشده است.</p>}
+    </section>
   );
-};
-
-export default Settings;
+}

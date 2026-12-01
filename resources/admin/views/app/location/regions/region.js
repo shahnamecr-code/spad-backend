@@ -31,7 +31,7 @@ const Region = ({match, edit = false, history}) => {
       await axios.put(`${adminPathApi}/location/region/${id}`, values)
         .then(({data}) => {
           NotificationManager.success(data.message, 'موفقیت');
-          history.push(`${adminRoot}/settings/regions`);
+          history.push(`${adminRoot}/location/regions`);
         })
         .catch(({response}) => {
           setServerError(response.data.errors);
@@ -40,7 +40,7 @@ const Region = ({match, edit = false, history}) => {
       await axios.post(`${adminPathApi}/location/region`, values)
         .then(({data}) => {
           NotificationManager.success(data.message, 'موفقیت');
-          history.push(`${adminRoot}/settings/regions`);
+          history.push(`${adminRoot}/location/regions`);
         })
         .catch(({response}) => {
           setServerError(response.data.errors);

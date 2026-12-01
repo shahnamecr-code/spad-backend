@@ -16,6 +16,7 @@ import "../../assets/css/sass/spad-admin-health-v11.scss";
 import "../../assets/css/sass/spad-admin-command-v12.scss";
 import "../../assets/css/sass/spad-admin-ops-v13.scss";
 import "../../assets/css/sass/spad-admin-payment-center.scss";
+import '../../assets/css/sass/spad-admin-profile-theme.scss';
 import {isLegacyAdminRoute} from "./LegacySectionHeader";
 
 // import { ProtectedRoute, UserRole } from '../../helpers/authHelper';
@@ -69,6 +70,7 @@ const Operators = React.lazy(() =>
   import(/* webpackChunkName: "operators" */ "./operators")
 );
 const Settings = React.lazy(() => import(/* webpackChunkName: "settings" */'./settings'));
+const UserDirectory = React.lazy(() => import(/* webpackChunkName: "spad-user-statistics" */ './settings/user-statistics'));
 const License = React.lazy(() => import(/* webpackChunkName: "license" */'./license'));
 const Crm = React.lazy(() => import(/* webpackChunkName: "crm" */'./crm'));
 const Raffles = React.lazy(() => import(/* webpackChunkName: "raffles" */'./raffles'));
@@ -132,6 +134,7 @@ const App = ({ match, step, location }) => {
                   path={`${match.url}/operators`}
                   render={(props) => <Operators {...props} />}
                 />
+                <Route exact path={`${match.url}/users/:userId?`} component={UserDirectory} />
                 <Route
                   path={`${match.url}/customers`}
                   render={(props) => <Customers {...props}/>}

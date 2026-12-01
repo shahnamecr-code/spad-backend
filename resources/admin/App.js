@@ -1,6 +1,6 @@
 import React, {Suspense} from 'react';
 import {connect} from 'react-redux';
-import {BrowserRouter as Router, Route, Switch,} from 'react-router-dom';
+import {BrowserRouter as Router, Redirect, Route, Switch,} from 'react-router-dom';
 import {IntlProvider} from 'react-intl';
 import './helpers/Firebase';
 import AppLocale from './lang';
@@ -23,9 +23,6 @@ const ViewUser = React.lazy(() =>
 );
 const ViewError = React.lazy(() =>
   import(/* webpackChunkName: "views-error" */ './views/error')
-);
-const ViewUnauthorized = React.lazy(() =>
-  import(/* webpackChunkName: "views-error" */ './views/unauthorized')
 );
 
 class App extends React.Component {
@@ -66,15 +63,11 @@ class App extends React.Component {
                     path="/spad-login"
                     render={(props) => <ViewUser {...props} />}
                   />
-                  {/*<Route
-                    path="/error"
-                    exact
-                    render={(props) => <ViewError {...props} />}
-                  />*/}
+                  <Redirect exact from="/error" to={{ pathname: `${adminRoot}/error`, state: { status: 404 } }} />
                   <Route
                     path={`${adminRoot}/unauthorized`}
                     exact
-                    render={(props) => <ViewUnauthorized {...props} />}
+                    render={(props) => <ViewError {...props} status={403} />}
                   />
 
                   <ProtectedRoute

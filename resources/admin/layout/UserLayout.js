@@ -1,4 +1,5 @@
 import React, {useEffect} from 'react';
+import '../assets/css/sass/spad-admin-profile-theme.scss';
 
 const UserLayout = ({children}) => {
   useEffect(() => {

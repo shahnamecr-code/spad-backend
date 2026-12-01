@@ -12,7 +12,7 @@ use Laravel\Sanctum\PersonalAccessToken;
 
 class PublicSitePageViewController extends Controller
 {
-    public function __invoke(Request $request)
+    private function publicUser(Request $request): User
     {
         $user = $request->user();
         $token = $user instanceof User ? $user->currentAccessToken() : null;
@@ -22,6 +22,25 @@ class PublicSitePageViewController extends Controller
             abort_unless(in_array($request->header('Origin'), ['https://spad.estate', 'https://www.spad.estate'], true), 403);
         }
 
+        return $user;
+    }
+
+    public function presence(Request $request)
+    {
+        $user = $this->publicUser($request);
+        $now = now('Asia/Tehran');
+        DB::table('users')->where('id', $user->id)->whereNull('deleted_at')
+            ->where(function ($query) use ($now) {
+                $query->whereNull('public_last_seen_at')
+                    ->orWhere('public_last_seen_at', '<', $now->copy()->subSeconds(45));
+            })->update(['public_last_seen_at' => $now]);
+
+        return response()->noContent();
+    }
+
+    public function __invoke(Request $request)
+    {
+        $user = $this->publicUser($request);
         $data = $request->validate([
             'event_key' => ['required', 'uuid'],
             'page' => ['required', 'string', Rule::in(array_keys(PublicSitePages::LABELS))],

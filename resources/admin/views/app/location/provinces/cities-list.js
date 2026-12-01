@@ -21,7 +21,7 @@ const CitiesList = ({match, currentUser, ...props}) => {
           <i className={'simple-icon-options-vertical'}/>
         </DropdownToggle>
         <DropdownMenu>
-          <Link to={`${adminRoot}/settings/cities/edit/${id}`} className={"dropdown-item"}>ویرایش</Link>
+          <Link to={`${adminRoot}/location/cities/edit/${id}`} className={"dropdown-item"}>ویرایش</Link>
         </DropdownMenu>
       </UncontrolledButtonDropdown>
     );
