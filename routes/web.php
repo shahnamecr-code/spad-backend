@@ -132,6 +132,17 @@ Route::get('/', function () {
     return redirect('/spad-login/login');
 });
 
+// The panel virtual host can serve Laravel from a different document root.
+Route::get('assets/fonts/iransans/{font}', function ($font) {
+    $path = base_path('public/assets/fonts/iransans/' . $font);
+    abort_unless(is_file($path), 404);
+
+    return response()->file($path, [
+        'Content-Type' => 'font/woff',
+        'Cache-Control' => 'public, max-age=2592000',
+    ]);
+})->where('font', 'IRANSansWeb-FaNum(?:_Medium|_Bold)?\.woff');
+
 Route::get('{path?}', function () {
 
     return \Illuminate\Support\Facades\Redirect::to(
