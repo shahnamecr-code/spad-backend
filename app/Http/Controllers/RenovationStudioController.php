@@ -401,10 +401,16 @@ class RenovationStudioController extends Controller
     private function present($p): array
     {
         $state = json_decode((string) ($p->studio_state ?? ''), true) ?: null;
+        $invoice = json_decode((string) $p->invoice, true);
+        $quote = is_array($invoice) ? $invoice : null;
+        if ($quote !== null) {
+            // The classic invoice stores a boolean. The studio displays the actual number of unpriced lines.
+            $quote['pricing_pending'] = (int) ($quote['unpriced_items'] ?? $quote['pricing_pending'] ?? 0);
+        }
         return [
             'id' => (int) $p->id, 'title' => $p->title, 'tour_id' => $p->tour_id ? (int) $p->tour_id : null,
             'advertisement_id' => $p->advertisement_id ? (int) $p->advertisement_id : null,
-            'status' => $p->status, 'state' => $state, 'quote' => json_decode((string) $p->invoice, true),
+            'status' => $p->status, 'state' => $state, 'quote' => $quote,
             'estimated_total_toman' => $p->estimated_total_toman !== null ? (int) $p->estimated_total_toman : null,
             'estimated_days' => $p->estimated_days !== null ? (int) $p->estimated_days : null,
             'admin_quote_toman' => $p->admin_quote_toman !== null ? (int) $p->admin_quote_toman : null,

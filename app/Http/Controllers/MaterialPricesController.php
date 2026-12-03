@@ -19,7 +19,9 @@ class MaterialPricesController extends Controller
     private function settings()
     {
         abort_unless(Schema::hasTable('material_price_settings'), 503, 'سرویس قیمت مصالح هنوز آماده نشده است.');
-        return DB::table('material_price_settings')->where('id',1)->first();
+        $settings = DB::table('material_price_settings')->where('id', 1)->first();
+        abort_unless($settings, 503, 'سرویس قیمت مصالح هنوز آماده نشده است.');
+        return $settings;
     }
     private function guardAdmin()
     {
@@ -140,10 +142,18 @@ class MaterialPricesController extends Controller
             }else{
                 DB::table('material_price_products')->where('id',$id)->update($write);
             }
-            if($price!==null && (!$old || (int)$old->price_toman!==(int)$price)) {
+            if ($old && array_key_exists('price_toman', $data) && $price === null
+                && ($old->price_toman !== null || $old->price_max_toman !== null)) {
+                // Clear the public quote, not the history. Omitting the field is not a request to clear it.
+                DB::table('material_price_products')->where('id', $id)->update([
+                    'price_toman' => null, 'price_max_toman' => null, 'previous_price_toman' => null,
+                    'change_percent' => null, 'source_type' => 'pending', 'source_url' => null,
+                    'source_updated_at' => null, 'last_checked_at' => null, 'updated_at' => now(),
+                ]);
+            } elseif($price!==null && (!$old || (int)$old->price_toman!==(int)$price)) {
                 $change=$old && $old->price_toman>0?round(((int)$price-(int)$old->price_toman)*100/(int)$old->price_toman,2):null;
                 DB::table('material_price_products')->where('id',$id)->update([
-                    'price_toman'=>$price,'previous_price_toman'=>$old?$old->price_toman:null,
+                    'price_toman'=>$price,'price_max_toman'=>null,'previous_price_toman'=>$old?$old->price_toman:null,
                     'change_percent'=>$change,'source_type'=>'manual','source_url'=>null,'source_updated_at'=>now(),
                     'last_checked_at'=>now(),'updated_at'=>now()
                 ]);
