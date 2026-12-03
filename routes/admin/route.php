@@ -35,6 +35,8 @@ include_once __DIR__ . '/crm-pro.php';
 include_once __DIR__ . '/property-acceptance.php';
 require __DIR__ . '/spad-home-services.php';
 
+Route::middleware('auth:admin')->group(__DIR__ . '/renovation.php');
+
 Route::get('site-usage/users', [\App\Http\Controllers\Admin\PublicSiteUserStatsController::class, 'index'])
     ->middleware('throttle:30,1');
 
