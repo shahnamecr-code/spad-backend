@@ -459,38 +459,48 @@ class RenovationStudioController extends Controller
             'area' => (int) min(9999, max(1, round(array_sum(array_map(fn($i) => $i['target'] === 'floor' ? (float) $i['qty'] : 0, $items))))),
             'updated_at' => now(),
         ];
-        if ($id) {
-            $p = DB::table('spad_renovation_projects')->where('id', (int) $id)->where('user_id', $uid)
-                ->where('source_type', 'studio')->first();
-            abort_unless($p, 404, 'طرح یافت نشد.');
-            abort_if($p->status === 'completed', 409, 'این طرح برای اجرا ثبت شده و دیگر قابل تغییر نیست.');
-            $fields['invoice'] = json_encode($this->legacyInvoice($quote, (int) $p->id), JSON_UNESCAPED_UNICODE);
-            DB::table('spad_renovation_projects')->where('id', $p->id)->update($fields);
-            $pid = (int) $p->id;
-        } else {
-            abort_if(DB::table('spad_renovation_projects')->where('user_id', $uid)->where('source_type', 'studio')
-                ->where('created_at', '>', now()->subDay())->count() >= 30, 429, 'تعداد طرح‌های امروز شما به حد مجاز رسیده است.');
-            $pid = (int) DB::table('spad_renovation_projects')->insertGetId(array_merge($fields, [
-                'user_id' => $uid, 'source_type' => 'studio', 'status' => 'draft', 'design_style' => 'studio',
-                'created_at' => now(),
-            ]));
-            DB::table('spad_renovation_projects')->where('id', $pid)
-                ->update(['invoice' => json_encode($this->legacyInvoice($quote, $pid), JSON_UNESCAPED_UNICODE)]);
-        }
-        return response()->json(['data' => $this->present(DB::table('spad_renovation_projects')->find($pid))], $id ? 200 : 201);
+        $design = DB::transaction(function () use ($id, $uid, $fields, $quote) {
+            if ($id) {
+                $project = DB::table('spad_renovation_projects')->where('id', (int) $id)
+                    ->where('user_id', $uid)->where('source_type', 'studio')->lockForUpdate()->first();
+                abort_unless($project, 404, 'طرح یافت نشد.');
+                abort_if($project->status !== 'draft', 409, 'این طرح برای اجرا ثبت شده و دیگر قابل تغییر نیست.');
+                abort_unless((int) $project->tour_id === (int) $fields['tour_id'], 422, 'این طرح متعلق به ملک انتخاب‌شده نیست.');
+                $pid = (int) $project->id;
+                $fields['invoice'] = json_encode($this->legacyInvoice($quote, $pid), JSON_UNESCAPED_UNICODE);
+                DB::table('spad_renovation_projects')->where('id', $pid)->update($fields);
+            } else {
+                abort_if(DB::table('spad_renovation_projects')->where('user_id', $uid)->where('source_type', 'studio')
+                    ->where('created_at', '>', now()->subDay())->count() >= 30, 429, 'تعداد طرح‌های امروز شما به حد مجاز رسیده است.');
+                $pid = (int) DB::table('spad_renovation_projects')->insertGetId(array_merge($fields, [
+                    'user_id' => $uid, 'source_type' => 'studio', 'status' => 'draft', 'design_style' => 'studio',
+                    'created_at' => now(),
+                ]));
+                DB::table('spad_renovation_projects')->where('id', $pid)
+                    ->update(['invoice' => json_encode($this->legacyInvoice($quote, $pid), JSON_UNESCAPED_UNICODE)]);
+            }
+            return $this->present(DB::table('spad_renovation_projects')->find($pid));
+        });
+        return response()->json(['data' => $design], $id ? 200 : 201);
     }
 
     public function submit(Request $r, $id)
     {
         $this->ready();
-        $p = DB::table('spad_renovation_projects')->where('id', (int) $id)->where('user_id', $this->uid($r))
-            ->where('source_type', 'studio')->first();
-        abort_unless($p, 404, 'طرح یافت نشد.');
-        abort_unless((int) $p->estimated_total_toman > 0, 422, 'برای ثبت درخواست اجرا، دست‌کم یک تغییر انتخاب کنید.');
-        if ($p->status !== 'completed') {
-            DB::table('spad_renovation_projects')->where('id', $p->id)->update(['status' => 'completed', 'updated_at' => now()]);
-        }
-        return response()->json(['data' => $this->present(DB::table('spad_renovation_projects')->find($p->id)),
+        $uid = $this->uid($r);
+        $design = DB::transaction(function () use ($id, $uid) {
+            $project = DB::table('spad_renovation_projects')->where('id', (int) $id)
+                ->where('user_id', $uid)->where('source_type', 'studio')->lockForUpdate()->first();
+            abort_unless($project, 404, 'طرح یافت نشد.');
+            if ($project->status === 'draft') {
+                abort_unless((int) $project->estimated_total_toman > 0, 422, 'برای ثبت درخواست اجرا، دست‌کم یک تغییر انتخاب کنید.');
+                DB::table('spad_renovation_projects')->where('id', $project->id)
+                    ->update(['status' => 'completed', 'updated_at' => now()]);
+                $project = DB::table('spad_renovation_projects')->find($project->id);
+            }
+            return $this->present($project);
+        });
+        return response()->json(['data' => $design,
             'message' => 'درخواست اجرای بازسازی ثبت شد؛ کارشناسان اسپاد برای بازدید و قیمت نهایی با شما تماس می‌گیرند.']);
     }
 }
