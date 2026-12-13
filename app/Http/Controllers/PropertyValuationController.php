@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Services\ApiIrClient;
 use App\Services\NemudaPropertyMarket;
+use App\Services\ValuationActivity;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
@@ -52,6 +53,7 @@ class PropertyValuationController extends Controller
         $input = $request->validate([
             'postal_code' => ['required', 'regex:/^[0-9]{10}$/D'],
             'consent' => ['required', 'accepted'],
+            'source' => ['sometimes', 'string', 'in:valuation,acceptance'],
         ]);
         $user = $request->user();
         $postal = (string) $input['postal_code'];
@@ -61,10 +63,17 @@ class PropertyValuationController extends Controller
         if (is_array($existing)) {
             // No new upstream charge, so cached success must not consume
             // the separate hourly API.ir budget.
-            return response()->json(['status' => true, 'data' => $existing])
+            $response = response()->json(['status' => true, 'data' => $existing])
                 ->header('Cache-Control', 'private, no-store');
+            return ValuationActivity::record($user, $input, $response, null, true);
         }
 
+        $response = $this->resolvePostal($user, $postal, $recentKey, $api, $market);
+        return ValuationActivity::record($user, $input, $response);
+    }
+
+    private function resolvePostal($user, string $postal, string $recentKey, ApiIrClient $api, NemudaPropertyMarket $market)
+    {
         // Only real, uncached API.ir calls consume the paid-provider budget.
         // This is intentionally per authenticated user, not shared by IP.
         $budgetKey = 'spad:valuation:paid-postal-hour:' . (int) $user->id;
@@ -150,6 +159,7 @@ class PropertyValuationController extends Controller
     {
         $data = $request->validate([
             'lookup_token' => ['required', 'string', 'size:48', 'regex:/^[A-Za-z0-9]+$/D'],
+            'source' => ['sometimes', 'string', 'in:valuation,acceptance'],
             'place_id' => ['nullable', 'integer', 'min:1'],
             'property_kind' => ['required', 'in:apartment,house,land,shop,office'],
             'area_m2' => ['required', 'numeric', 'between:10,10000'],
@@ -160,9 +170,16 @@ class PropertyValuationController extends Controller
         ]);
         $record = Cache::get('spad:valuation:receipt:' . $data['lookup_token']);
         if (!is_array($record) || ($record['user_id'] ?? null) !== (int) $request->user()->id) {
-            return response()->json(['status' => false, 'message' => 'اعتبار استعلام کدپستی پایان یافته؛ دوباره کدپستی را بررسی کنید.'], 410);
+            $response = response()->json(['status' => false, 'message' => 'اعتبار استعلام کدپستی پایان یافته؛ دوباره کدپستی را بررسی کنید.'], 410);
+            return ValuationActivity::record($request->user(), $data, $response);
         }
 
+        $response = $this->resolveEstimate($request, $data, $record, $market);
+        return ValuationActivity::record($request->user(), $data, $response, $record);
+    }
+
+    private function resolveEstimate(Request $request, array $data, array $record, NemudaPropertyMarket $market)
+    {
         try {
             $cityPlace = $market->matchCity($record['province'], $record['city']);
             if (!$cityPlace) {

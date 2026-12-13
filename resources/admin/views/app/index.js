@@ -71,6 +71,7 @@ const Operators = React.lazy(() =>
 );
 const Settings = React.lazy(() => import(/* webpackChunkName: "settings" */'./settings'));
 const UserDirectory = React.lazy(() => import(/* webpackChunkName: "spad-user-statistics" */ './settings/user-statistics'));
+const ValuationActivity = React.lazy(() => import(/* webpackChunkName: "spad-valuation-activity" */ './valuation-activity'));
 const License = React.lazy(() => import(/* webpackChunkName: "license" */'./license'));
 const Crm = React.lazy(() => import(/* webpackChunkName: "crm" */'./crm'));
 const Raffles = React.lazy(() => import(/* webpackChunkName: "raffles" */'./raffles'));
@@ -135,6 +136,7 @@ const App = ({ match, step, location }) => {
                   render={(props) => <Operators {...props} />}
                 />
                 <Route exact path={`${match.url}/users/:userId?`} component={UserDirectory} />
+                <Route exact path={`${match.url}/valuation-activity/:userId?`} component={ValuationActivity} />
                 <Route
                   path={`${match.url}/customers`}
                   render={(props) => <Customers {...props}/>}

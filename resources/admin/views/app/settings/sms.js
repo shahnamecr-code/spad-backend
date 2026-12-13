@@ -24,7 +24,7 @@ export default function SmsSettings(){
  useEffect(()=>{load();},[]);
  const field=(name,value)=>setData(old=>({...old,[name]:value}));
  const event=(name,name2,value)=>setData(old=>({...old,events:{...old.events,[name]:{...old.events[name],[name2]:value}}}));
- const toggleAll=(enabled)=>setData(old=>({...old,events:Object.fromEntries(Object.entries(old.events||{}).map(([name,rule])=>[name,{...rule,enabled}]))}));
+ const toggleAll=(enabled)=>setData(old=>({...old,events:Object.fromEntries(Object.entries(old.events||{}).map(([name,rule])=>[name,name==="admin_registration" && enabled ? rule : {...rule,enabled}]))}));
  const save=async e=>{
   e.preventDefault();setBusy(true);
   try{
@@ -89,10 +89,26 @@ export default function SmsSettings(){
        <Input type="number" min={10} max={10000} value={data.daily_limit} onChange={e=>field("daily_limit",e.target.value)}/></Col>
      </Row>
      <div style={{marginTop:14,padding:12,background:"#f5faff",borderRadius:10}}>
-      <Label style={label}>شماره همراه اطلاع‌رسانی مدیر</Label>
-      <Input dir="ltr" type="tel" maxLength={11} placeholder="09xxxxxxxxx" value={data.admin_mobile||""} onChange={e=>field("admin_mobile",e.target.value.replace(/[^0-9]/g,""))}/>
+      <Label for="admin-sms-mobile" style={label}>شماره همراه اطلاع‌رسانی مدیر</Label>
+      <Input id="admin-sms-mobile" dir="ltr" type="tel" maxLength={11} placeholder="09xxxxxxxxx" value={data.admin_mobile||""} onChange={e=>field("admin_mobile",e.target.value.replace(/[۰-۹]/g,d=>"۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[^0-9]/g,""))}/>
       <label style={{display:"flex",gap:9,marginTop:9,alignItems:"center"}}><input type="checkbox" checked={!!data.admin_notify_enabled} onChange={e=>field("admin_notify_enabled",e.target.checked)}/> فعال‌سازی اعلان رویدادها برای مدیر</label>
       <small style={hint}>اعلان‌های مدیریتی بدون کد ورود کاربران ارسال می‌شوند.</small>
+      {data.events?.admin_registration && <div style={{borderTop:"1px solid #d5e5f2",marginTop:12,paddingTop:12}}>
+       <label style={{display:"flex",gap:9,alignItems:"center",cursor:"pointer",...label}}>
+        <input type="checkbox" checked={!!data.events.admin_registration.enabled}
+         onChange={e=>event("admin_registration","enabled",e.target.checked)}/>
+        پیامک ثبت‌نام کاربر جدید به مدیر
+       </label>
+       <p style={hint}>بعد از هر ثبت‌نام موفق در سایت، شناسهٔ کاربر یک بار به شمارهٔ مدیر ارسال می‌شود. پیام خوشامدگویی کاربر تنظیم جداگانه دارد.</p>
+       {data.events.admin_registration.enabled && <>
+        {(!data.enabled || !data.admin_notify_enabled || !/^09[0-9]{9}$/.test(data.admin_mobile)) &&
+          <p role="status" style={{color:"#92520d"}}>برای ارسال، ایران پیامک و اعلان‌های مدیر را فعال و شمارهٔ مدیر را ثبت کنید.</p>}
+        <Label for="admin-signup-pattern" style={label}>کد الگوی ثبت‌نام مدیر (اختیاری)</Label>
+        <Input id="admin-signup-pattern" dir="ltr" maxLength={100} value={data.events.admin_registration.pattern_code||""}
+         onChange={e=>event("admin_registration","pattern_code",e.target.value)}/>
+        <small style={hint}>برای الگو از متغیر <bdi>%id%</bdi> استفاده کنید. اگر این کادر خالی باشد پیامک متنی ارسال می‌شود.</small>
+       </>}
+      </div>}
      </div>
      <p style={{...hint,marginTop:12}}>برای کدهای ورود و تأیید، الگوی ایران پیامک با متغیر %code% بسازید؛ برای رویدادهای دارای شناسه از %id% استفاده کنید. کلید API رمزگذاری و محرمانه نگهداری می‌شود.</p>
     </CardBody></Card></Col>
@@ -121,9 +137,9 @@ export default function SmsSettings(){
       <Button type="button" color="secondary" outline size="sm" onClick={()=>toggleAll(false)}>غیرفعال‌سازی همه</Button>
      </div>
     </div>
-    <p style={hint}>برای هر عملیات می‌توانید ارسال پیامک را جداگانه فعال کنید. با «فعال‌سازی همه» تمام رویدادها انتخاب می‌شوند؛ پیش از ذخیره، شناسه الگوهای ایران پیامک و شماره خط فرستنده را تنظیم کنید. پیام‌های تأیید یک‌بارمصرف و هشدارهای امنیتی برای عملکرد صحیح باید فعال بمانند.</p>
+    <p style={hint}>برای هر عملیات می‌توانید ارسال پیامک را جداگانه فعال کنید. پیامک ثبت‌نام مدیر فقط از بخش شمارهٔ مدیر فعال می‌شود. پیش از ذخیره، شناسه الگوهای ایران پیامک و شماره خط فرستنده را تنظیم کنید. پیام‌های تأیید یک‌بارمصرف و هشدارهای امنیتی برای عملکرد صحیح باید فعال بمانند.</p>
     <Row style={{marginTop:15}}>
-     {Object.entries(data.events||{}).map(([name,rule])=><Col md="6" xl="4" key={name} style={{marginBottom:13}}>
+     {Object.entries(data.events||{}).filter(([name])=>name!=="admin_registration").map(([name,rule])=><Col md="6" xl="4" key={name} style={{marginBottom:13}}>
       <div style={{padding:14,background:rule.enabled?"#f2faff":"white",border:"1px solid #dbeaf5",borderRadius:13,height:"100%"}}>
        <label style={{display:"flex",alignItems:"center",gap:10,cursor:"pointer"}}>
         <input type="checkbox" checked={!!rule.enabled} onChange={e=>event(name,"enabled",e.target.checked)}/>

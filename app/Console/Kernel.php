@@ -24,6 +24,8 @@ class Kernel extends ConsoleKernel
      */
     protected function schedule(Schedule $schedule)
     {
+        $schedule->call([\App\Services\ValuationActivity::class, 'prune'])
+            ->name('spad-valuation-retention')->dailyAt('03:15')->withoutOverlapping();
         // Records one genuine public HTTPS + database probe every five minutes,
         // provided the hosting server invokes Laravel schedule:run.
         $schedule->call(function () {

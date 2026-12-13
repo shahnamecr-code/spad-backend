@@ -3,8 +3,7 @@
 namespace App\Listeners;
 
 use App\Events\UserRegisterEvent;
-use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Queue\InteractsWithQueue;
+use App\Services\SpadSmsService;
 
 class UserRegisterListener
 {
@@ -27,7 +26,12 @@ class UserRegisterListener
     public function handle(UserRegisterEvent $event)
     {
         $user = $event->user;
-        app(\App\Services\SpadSmsService::class)->notify(
+        $userId = (int) $user->getKey();
+        // Keep the manager's network call off the signup response path.
+        app()->terminating(static function () use ($userId) {
+            app(SpadSmsService::class)->notifyNewRegistration($userId);
+        });
+        app(SpadSmsService::class)->notify(
             'registration',(string)$user->mobile,[], 'registration:'.$user->id
         );
     }

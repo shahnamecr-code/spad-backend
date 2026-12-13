@@ -23,6 +23,7 @@ class SpadSmsService
         'handover_otp' => 'کد تأیید تحویل یا تخلیه ملک',
         'password_reset_otp' => 'تأیید بازیابی رمز',
         'registration' => 'ثبت‌نام موفق',
+        'admin_registration' => 'اطلاع ثبت‌نام کاربر جدید به مدیر',
         'password_changed' => 'تغییر رمز عبور',
         'kyc_approved' => 'تأیید احراز هویت',
         'kyc_rejected' => 'رد یا لغو احراز هویت',
@@ -161,6 +162,23 @@ class SpadSmsService
             ($s['events'][$event]['enabled'] ?? false);
     }
 
+    /** Only a real registration event may target the configured manager. */
+    public function notifyNewRegistration(int $userId): bool
+    {
+        try {
+            $settings = $this->settings();
+            if (!$settings['admin_notify_enabled'] || !$this->eventEnabled('admin_registration')
+                || !preg_match('/^09[0-9]{9}$/D', $settings['admin_mobile'])) {
+                return false;
+            }
+            return $this->send('admin_registration', $settings['admin_mobile'],
+                ['id' => (string) $userId], 'registration:' . $userId, false);
+        } catch (\Throwable $e) {
+            // A disabled or unavailable provider must never interrupt registration.
+            return false;
+        }
+    }
+
     /**
      * Informational messages must never roll back a purchase, login,
      * verification or wallet debit. Database audit is only metadata.
@@ -179,8 +197,9 @@ class SpadSmsService
             'contract_requested','valuation_requested','property_acceptance_submitted',
             'property_acceptance_update'
         ];
+        if (!in_array($event, $adminEvents, true)) return $sent;
         $settings=$this->settings();
-        if(in_array($event,$adminEvents,true) && !empty($settings['admin_notify_enabled'])
+        if(!empty($settings['admin_notify_enabled'])
             && preg_match('/^09[0-9]{9}$/D',(string)$settings['admin_mobile'])
             && $this->eventEnabled('admin_alert') && $reference!==null) {
             try {
@@ -303,6 +322,8 @@ class SpadSmsService
         $data = array_map('strval', $params);
         $code = $data['code'] ?? '';
         $id = $data['id'] ?? '';
+        $price = $data['price'] ?? '';
+        $eventLabel = $data['event'] ?? '';
         // No free-text admin templates or arbitrary user interpolation.
         $templates = [
             'login_otp' => "کد ورود اسپاد: {$code}\nاین کد را در اختیار دیگران قرار ندهید.",
@@ -312,6 +333,7 @@ class SpadSmsService
             'password_reset_otp' => "کد بازیابی رمز اسپاد: {$code}",
             'handover_otp' => "کد تأیید تحویل ملک در اسپاد: {$code}",
             'registration' => 'ثبت‌نام شما در اسپاد با موفقیت انجام شد.',
+            'admin_registration' => "اسپاد | کاربر جدید با شناسه {$id} در سایت ثبت‌نام کرد.",
             'password_changed' => 'رمز حساب اسپاد تغییر کرد. اگر شما نبوده‌اید با پشتیبانی تماس بگیرید.',
             'kyc_approved' => 'احراز هویت حساب اسپاد شما تأیید شد.',
             'kyc_rejected' => 'وضعیت احراز هویت اسپاد تغییر کرد. جزئیات را در حساب خود ببینید.',
@@ -326,8 +348,8 @@ class SpadSmsService
             'wallet_transaction' => 'تراکنش کیف پول شما در اسپاد ثبت شد.',
             'inquiry_completed' => 'نتیجه استعلام شما در حساب اسپاد آماده است.',
             'handover_approved' => 'تأییدیه تحویل ملک شما در اسپاد ثبت شد.',
-            'property_match' => "اسپاد: ملک جدید متناسب با بودجه شما با قیمت {$data['price']} تومان، کد {$id}\nhttps://spad.estate/property/{$id}\nبرای لغو پیامک با پشتیبانی اسپاد تماس بگیرید.",
-            'admin_alert' => "اسپاد: رویداد {$data['event']} برای پرونده {$id} ثبت شد.",
+            'property_match' => "اسپاد: ملک جدید متناسب با بودجه شما با قیمت {$price} تومان، کد {$id}\nhttps://spad.estate/property/{$id}\nبرای لغو پیامک با پشتیبانی اسپاد تماس بگیرید.",
+            'admin_alert' => "اسپاد: رویداد {$eventLabel} برای پرونده {$id} ثبت شد.",
             'inquiry_requested' => "درخواست استعلام شما در اسپاد ثبت شد. شناسه {$id}",
             'mortgage_requested' => "درخواست وام مسکن شما در اسپاد ثبت شد. شناسه {$id}",
             'contract_requested' => "درخواست قولنامه و کد رهگیری در اسپاد ثبت شد. شناسه {$id}",

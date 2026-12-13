@@ -34,7 +34,7 @@ function formatDateTime(value) {
   return `${date.format(instant)}، ${time.format(instant)}`;
 }
 
-function useReport(url, search, method = 'get') {
+export function useReport(url, search, method = 'get') {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState({ data: null, error: '', loading: true });
 
@@ -77,7 +77,7 @@ function useReport(url, search, method = 'get') {
   return { ...state, reload: () => setAttempt((value) => value + 1) };
 }
 
-function ReportState({ error, reload }) {
+export function ReportState({ error, reload }) {
   if (!error) return <p className="spad-users__feedback" role="status">در حال دریافت اطلاعات…</p>;
   return (
     <div className="spad-users__feedback" role="alert">
@@ -87,7 +87,7 @@ function ReportState({ error, reload }) {
   );
 }
 
-function Pagination({ page, pages, onPage }) {
+export function Pagination({ page, pages, onPage }) {
   if (pages <= 1 && page === 1) return null;
   return (
     <nav className="spad-users__pagination" aria-label="صفحه‌بندی نتایج">
@@ -265,6 +265,7 @@ function Profile({ userId }) {
         <div>
           <h1>{user?.name || 'پروندهٔ کاربر'}</h1>
           <p>اطلاعات حساب و تاریخچهٔ فعالیت در سایت اصلی اسپاد</p>
+          {user && <Link className="spad-users__button" to={`${adminRoot}/valuation-activity/${user.id}`}>استعلام‌های قیمت ملک</Link>}
         </div>
         {user && <div className="spad-users__hero-action"><Status status={user.status} /><Presence user={user} /></div>}
       </header>

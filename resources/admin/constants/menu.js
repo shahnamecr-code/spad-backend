@@ -279,6 +279,13 @@ const data = [
     ],
   },
   {
+    id: "valuation-activity",
+    icon: "simple-icon-graph",
+    label: "رصد استعلام قیمت ملک",
+    to: `${adminRoot}/valuation-activity`,
+    roles: ["Super Admin"],
+  },
+  {
     id: "public-site-users",
     icon: "simple-icon-people",
     label: "مدیریت کاربران سایت",
