@@ -23,10 +23,19 @@ final class ValuationPricing
             $base = $price * $units;
             return (int) round($bps ? $base * (10000 + $bps) / 10000 : $base);
         };
+        // Prefer the lower sale price per m². Some market records have no usable range.
+        $low = $market['range_low'] ?? null;
+        if (!is_numeric($low) || $low <= 0 || $low > $market['price_per_m2']
+            || (isset($market['range_high']) && $low > $market['range_high'])) {
+            $low = null;
+        }
+        $unit = $low ?? $market['price_per_m2'];
+        $total = $amount($unit, $area);
+
         return [
-            'estimated_total_toman' => $amount($market['price_per_m2'], $area),
-            'price_per_m2_toman' => $amount($market['price_per_m2']),
-            'range_low_toman' => !empty($market['range_low']) ? $amount($market['range_low'], $area) : null,
+            'estimated_total_toman' => $total,
+            'price_per_m2_toman' => $amount($unit),
+            'range_low_toman' => $low !== null ? $total : null,
             'range_high_toman' => !empty($market['range_high']) ? $amount($market['range_high'], $area) : null,
         ];
     }
