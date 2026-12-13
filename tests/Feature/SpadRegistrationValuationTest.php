@@ -39,6 +39,10 @@ class SpadRegistrationValuationTest extends TestCase
             '2026_11_07_200000_create_spad_sms_centre' => 'CreateSpadSmsCentre',
             '2026_11_08_180000_switch_sms_to_iranpayamak' => 'SwitchSmsToIranpayamak',
             '2026_11_08_230000_add_spad_customer_sms_features' => 'AddSpadCustomerSmsFeatures',
+            '2026_11_05_160000_create_spad_user_property_portfolio_tables' => 'CreateSpadUserPropertyPortfolioTables',
+            '2026_11_08_140000_create_property_acceptance_requests' => 'CreatePropertyAcceptanceRequests',
+            '2026_11_24_150000_add_deal_type_to_spad_property_acceptance' => 'AddDealTypeToSpadPropertyAcceptance',
+            '2026_12_13_180000_create_spad_valuation_pricing' => 'CreateSpadValuationPricing',
             '2026_12_13_120000_create_spad_valuation_events' => 'CreateSpadValuationEvents',
         ] as $file => $class) {
             require_once database_path("migrations/{$file}.php");
@@ -122,6 +126,82 @@ class SpadRegistrationValuationTest extends TestCase
         Http::assertSent(fn ($r) => $r['recipient'] === '09990000002' && $r['code'] === 'new-user' &&
             (array) $r['attributes'] === ['id' => '1']);
         $this->assertDatabaseHas('spad_sms_delivery_logs', ['event' => 'admin_registration', 'status' => 'failed']);
+    }
+
+    public function test_only_super_admin_can_change_the_private_rate_and_stale_saves_are_rejected(): void
+    {
+        $url = '/api/admin/valuation-pricing';
+        $setting = ['percent' => '5.25', 'revision' => 0];
+        $this->getJson($url)->assertUnauthorized();
+        $this->postJson($url, $setting)->assertUnauthorized();
+        Sanctum::actingAs(User::create(self::SIGNUP));
+        $this->getJson($url)->assertForbidden();
+        $this->postJson($url, $setting)->assertForbidden();
+        $this->admin(false);
+        $this->getJson($url)->assertForbidden();
+        $this->postJson($url, $setting)->assertForbidden();
+        $this->admin();
+        $this->getJson($url)->assertOk()->assertJsonPath('data.percent', 0);
+        foreach (['-1', '1e2', '1.001', '1000', 'abc', '', null, [5]] as $bad) {
+            $this->postJson($url, ['percent' => $bad, 'revision' => 0])->assertUnprocessable();
+        }
+        $this->postJson($url, $setting)->assertOk()->assertJsonPath('data.percent', 5.25)
+            ->assertJsonPath('data.revision', 1);
+        $this->postJson($url, ['percent' => '0', 'revision' => 0])->assertStatus(409);
+        $this->assertDatabaseHas('spad_valuation_pricing', ['increase_bps' => 525, 'updated_by' => 101]);
+        $this->assertStringContainsString('no-store', $this->getJson($url)->headers->get('Cache-Control'));
+        $this->postJson($url, ['percent' => '0', 'revision' => 1])->assertOk()->assertJsonPath('data.percent', 0);
+    }
+
+    public function test_only_final_suggested_price_is_public_and_saved_quotes_are_not_increased_twice(): void
+    {
+        $this->admin();
+        $admin = auth()->user();
+        $url = '/api/admin/valuation-pricing';
+        $this->postJson($url, ['percent' => '5', 'revision' => 0])->assertOk();
+        $user = User::create(self::SIGNUP);
+        Sanctum::actingAs($user);
+        $this->mock(ApiIrClient::class)->shouldReceive('execute')->once()->andReturn([
+            'province' => 'فارس', 'city' => 'شیراز', 'district' => 'معالی‌آباد',
+        ]);
+        $market = $this->mock(NemudaPropertyMarket::class);
+        $market->shouldReceive('matchCity')->andReturn(['id' => 4, 'name' => 'شیراز']);
+        $market->shouldReceive('children')->andReturn(['places' => [['id' => 7, 'name' => 'معالی‌آباد', 'price_per_m2' => 20000000]]]);
+        $market->shouldReceive('place')->andReturn([]);
+        $market->shouldReceive('priceDetails')->andReturn(['price_per_m2' => 20000000, 'range_low' => 15000000,
+            'range_high' => 25000000, 'data_points' => 8, 'coverage' => 'solid', 'computed_at' => null, 'window_days' => 30]);
+        $market->shouldReceive('urlForPlace')->andReturn('https://nemuda.com/7');
+        $lookup = $this->postJson(self::POSTAL, self::INPUT)->assertOk()->json('data');
+        $this->assertSame([['id' => 7, 'name' => 'معالی‌آباد']], $lookup['neighborhoods']);
+        $input = ['lookup_token' => $lookup['lookup_token'], 'property_kind' => 'apartment',
+            'area_m2' => 90, 'place_id' => 7, 'percent' => '99', 'estimated_total_toman' => 1];
+        $result = $this->postJson(self::ESTIMATE, $input)->assertOk()->assertJsonPath('data.estimated_total_toman', 1890000000);
+        foreach (['percent', 'increase_bps', 'price_per_m2_toman', 'range_low_toman', 'range_high_toman', 'base_price'] as $key) {
+            $this->assertArrayNotHasKey($key, $result->json('data'));
+        }
+        $receipt = ['quote_token' => $result->json('data.quote_token')];
+        $asset = $this->postJson('/api/my-property-assets', $receipt)->assertCreated()
+            ->assertJsonPath('data.estimated_total_toman', 1890000000)->json('data');
+        $this->assertArrayNotHasKey('range_low_toman', $asset);
+        $refresh = '/api/my-property-assets/' . $asset['id'] . '/refresh';
+        $this->postJson($refresh)->assertOk()->assertJsonPath('data.estimated_total_toman', 1890000000);
+        Sanctum::actingAs($admin);
+        $this->postJson(self::REPORT, ['stage' => 'estimate'])->assertOk()
+            ->assertJsonPath('data.items.0.details.result.estimated_total_toman', 1890000000)
+            ->assertJsonPath('data.items.0.details.result.range_low_toman', 1417500000)
+            ->assertJsonPath('data.items.0.details.result.range_high_toman', 2362500000);
+        $this->postJson($url, ['percent' => '2.5', 'revision' => 1])->assertOk();
+        Sanctum::actingAs($user);
+        $this->postJson(self::ESTIMATE, $input + ['source' => 'acceptance'])->assertOk()
+            ->assertJsonPath('data.estimated_total_toman', 1845000000);
+        $this->postJson($refresh)->assertOk()->assertJsonPath('data.estimated_total_toman', 1845000000);
+        $this->postJson('/api/property-acceptance/submit', $receipt + ['owner_confirmed' => true, 'contact_consent' => true])
+            ->assertCreated();
+        $this->assertDatabaseHas('spad_property_acceptance_requests', ['estimated_total_toman' => 1890000000]);
+        Sanctum::actingAs($admin);
+        $this->postJson($url, ['percent' => 0, 'revision' => 2])->assertOk();
+        Sanctum::actingAs($user);
+        $this->postJson(self::ESTIMATE, $input)->assertOk()->assertJsonPath('data.estimated_total_toman', 1800000000);
     }
 
     public function test_valuation_history_preserves_original_number_and_verified_property_only(): void

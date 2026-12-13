@@ -142,22 +142,17 @@ class SpadPropertyPortfolio
                         ->update($base + ['refresh_error' => 'insufficient_market_data']);
                     return false;
                 }
-                $rate = (int) round($prices['price_per_m2']);
-                $total = (int) round($prices['price_per_m2'] * (float) $asset->area_m2);
+                $quote = ValuationPricing::quote($prices, (float) $asset->area_m2);
                 $date = $this->safeDateText($prices['computed_at'] ?? null);
-                DB::transaction(function () use ($asset, $prices, $rate, $total, $date, $base) {
-                    DB::table('spad_user_property_assets')->where('id', $asset->id)->update($base + [
-                        'price_per_m2_toman' => $rate,
-                        'estimated_total_toman' => $total,
-                        'range_low_toman' => $prices['range_low'] ? (int) round($prices['range_low'] * (float) $asset->area_m2) : null,
-                        'range_high_toman' => $prices['range_high'] ? (int) round($prices['range_high'] * (float) $asset->area_m2) : null,
+                DB::transaction(function () use ($asset, $prices, $quote, $date, $base) {
+                    DB::table('spad_user_property_assets')->where('id', $asset->id)->update($base + $quote + [
                         'data_points' => $prices['data_points'],
                         'coverage' => $prices['coverage'],
                         'source_computed_at' => $date,
                         'refresh_error' => null,
                         'last_success_at' => now(),
                     ]);
-                    $this->snapshot((int) $asset->id, $rate, $total, $date);
+                    $this->snapshot((int) $asset->id, $quote['price_per_m2_toman'], $quote['estimated_total_toman'], $date);
                 });
                 return true;
             } catch (\Throwable $e) {
@@ -270,8 +265,6 @@ class SpadPropertyPortfolio
             'price_per_m2_toman' => $asset->price_per_m2_toman !== null ? (int) $asset->price_per_m2_toman : null,
             'estimated_total_toman' => $asset->estimated_total_toman !== null ? $total : null,
             'daily_scenario' => $scenario,
-            'range_low_toman' => $asset->range_low_toman !== null ? (int) $asset->range_low_toman : null,
-            'range_high_toman' => $asset->range_high_toman !== null ? (int) $asset->range_high_toman : null,
             'coverage' => $asset->coverage,
             'data_points' => $asset->data_points !== null ? (int) $asset->data_points : null,
             'source_computed_at' => $asset->source_computed_at,

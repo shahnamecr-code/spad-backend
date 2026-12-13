@@ -286,6 +286,13 @@ const data = [
     roles: ["Super Admin"],
   },
   {
+    id: "valuation-pricing",
+    icon: "simple-icon-calculator",
+    label: "تنظیم قیمت پیشنهادی ملک",
+    to: `${adminRoot}/valuation-pricing`,
+    roles: ["Super Admin"],
+  },
+  {
     id: "public-site-users",
     icon: "simple-icon-people",
     label: "مدیریت کاربران سایت",

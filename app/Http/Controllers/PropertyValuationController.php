@@ -6,6 +6,8 @@ use App\Services\ApiIrClient;
 use App\Services\NemudaPropertyMarket;
 use App\Services\ValuationActivity;
 use Illuminate\Http\Request;
+use App\Services\ValuationPricing;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
@@ -60,16 +62,20 @@ class PropertyValuationController extends Controller
         $recentKey = 'spad:valuation:recent:' . $user->id . ':' .
             hash_hmac('sha256', $postal, config('app.key'));
         $existing = Cache::get($recentKey);
-        if (is_array($existing)) {
-            // No new upstream charge, so cached success must not consume
-            // the separate hourly API.ir budget.
-            $response = response()->json(['status' => true, 'data' => $existing])
-                ->header('Cache-Control', 'private, no-store');
-            return ValuationActivity::record($user, $input, $response, null, true);
+        $cached = is_array($existing);
+        // Cached results must never consume the paid provider budget.
+        $response = $cached
+            ? response()->json(['status' => true, 'data' => $existing])->header('Cache-Control', 'private, no-store')
+            : $this->resolvePostal($user, $postal, $recentKey, $api, $market);
+        if ($response->isSuccessful()) {
+            $body = $response->getData(true);
+            // The form only needs choices, including for previously cached lookups.
+            $body['data']['neighborhoods'] = array_map(
+                fn ($place) => Arr::only($place, ['id', 'name']), $body['data']['neighborhoods'] ?? []
+            );
+            $response->setData($body);
         }
-
-        $response = $this->resolvePostal($user, $postal, $recentKey, $api, $market);
-        return ValuationActivity::record($user, $input, $response);
+        return ValuationActivity::record($user, $input, $response, null, $cached);
     }
 
     private function resolvePostal($user, string $postal, string $recentKey, ApiIrClient $api, NemudaPropertyMarket $market)
@@ -175,7 +181,14 @@ class PropertyValuationController extends Controller
         }
 
         $response = $this->resolveEstimate($request, $data, $record, $market);
-        return ValuationActivity::record($request->user(), $data, $response, $record);
+        ValuationActivity::record($request->user(), $data, $response, $record);
+        if ($response->isSuccessful()) {
+            // Keep market bands and unit prices in the admin report and signed quote only.
+            $body = $response->getData(true);
+            $body['data'] = Arr::except($body['data'], ['range_low_toman', 'range_high_toman', 'price_per_m2_toman']);
+            $response->setData($body);
+        }
+        return $response;
     }
 
     private function resolveEstimate(Request $request, array $data, array $record, NemudaPropertyMarket $market)
@@ -221,12 +234,7 @@ class PropertyValuationController extends Controller
                     'message' => 'برای این نوع ملک و مشخصات، داده کافی در نمودا منتشر نشده است. برای برآورد دقیق‌تر فیلترهای اختیاری را کاهش دهید.'], 422);
             }
 
-            // Market quartiles multiplied by the specific verified area are
-            // indicative asking-price bands, NOT a formal appraisal.
-            $estimate = $prices['price_per_m2'] * $area;
-            $low = $prices['range_low'] ? $prices['range_low'] * $area : null;
-            $high = $prices['range_high'] ? $prices['range_high'] * $area : null;
-            $valuation = [
+            $valuation = ValuationPricing::quote($prices, $area) + [
                 'place_id' => $placeId,
                 'place_name' => $placeName,
                 'match_level' => $level,
@@ -234,17 +242,13 @@ class PropertyValuationController extends Controller
                 'city' => $record['city'],
                 'property_kind' => $kind,
                 'area_m2' => $area,
-                'estimated_total_toman' => round($estimate),
-                'range_low_toman' => $low ? round($low) : null,
-                'range_high_toman' => $high ? round($high) : null,
-                'price_per_m2_toman' => round($prices['price_per_m2']),
                 'data_points' => $prices['data_points'],
                 'coverage' => $prices['coverage'],
                 'computed_at' => $prices['computed_at'],
                 'window_days' => $prices['window_days'],
                 'source' => 'نمودا',
                 'source_url' => $market->urlForPlace($placeId),
-                'caution' => 'برآورد از میانه قیمت‌های پیشنهادی بازار و متراژ اعلام‌شده است؛ قیمت معامله یا کارشناسی قطعی ملک نیست.',
+                'caution' => 'این قیمت پیشنهادی است و جایگزین کارشناسی رسمی ملک نمی‌شود.',
             ];
             // Issue a short-lived, unguessable, user-bound saving receipt.
             // Clients cannot alter the postcode, market source or quoted price.

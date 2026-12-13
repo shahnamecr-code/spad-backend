@@ -2,7 +2,7 @@ import menuItems from '../../constants/menu';
 
 const sections = [
   { title: 'نمای کلی', ids: ['dashboards'] },
-  { title: 'املاک و مشتریان', ids: ['advertisement', 'property-acceptance', 'valuation-activity', 'crm', 'public-site-users', 'customers', 'customer-sms', 'partner-panels', 'forms'] },
+  { title: 'املاک و مشتریان', ids: ['advertisement', 'property-acceptance', 'valuation-activity', 'valuation-pricing', 'crm', 'public-site-users', 'customers', 'customer-sms', 'partner-panels', 'forms'] },
   { title: 'خدمات و تراکنش‌ها', ids: ['inquiries', 'property-affairs', 'mortgage', 'building-management', 'property-auctions', 'wallets', 'online-renovation', 'top-builders', 'home-services', 'raffles', 'material-prices'] },
   { title: 'محتوا و ارتباطات', ids: ['blogs', 'media_management', 'whatsapp-market', 'ai-assistant'] },
   { title: 'مدیریت سامانه', ids: ['settings', 'operators', 'advertisement-settings', 'locations', 'web-services', 'license'] },

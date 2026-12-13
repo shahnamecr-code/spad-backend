@@ -1,0 +1,42 @@
+.spad-pricing {
+  .spad-users__hero h1, .spad-users__hero-action { color: white !important; }
+  &__panel {
+    display: grid;
+    grid-template-columns: 1.15fr 1fr;
+    align-items: start;
+    padding: clamp(1rem, 3vw, 2rem);
+    gap: clamp(1rem, 3vw, 2rem);
+    margin-top: 1rem;
+    form, aside { min-width: 0; }
+    label, h2 { font-size: 1.05rem; font-weight: 600; }
+    p { margin-top: .75rem; color: var(--users-muted); line-height: 2; }
+    aside { padding: 1.35rem; background: var(--users-tint); border-radius: 1rem; }
+    strong { display: block; font-size: 2.1rem; margin-top: .45rem; color: var(--users-blue); }
+    small { font-size: .85rem; color: var(--users-muted); }
+    .spad-pricing__error { color: #a32a25; }
+    .spad-pricing__success { color: #036344; }
+  }
+  &__field {
+    display: flex;
+    align-items: center;
+    margin-top: .5rem;
+    position: relative;
+    input {
+      border: 1px solid #afc9df;
+      border-radius: .65rem;
+      width: 100%;
+      padding: .8rem 1rem .8rem 3rem;
+      text-align: right;
+      font-size: 1.25rem;
+      color: var(--users-ink);
+    }
+    input[aria-invalid=true] { border-color: #ba5045; }
+    span { position: absolute; left: 1rem; font-size: 1.3rem; color: var(--users-muted); }
+  }
+  &__actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.25rem; }
+  &__reset { background: white; border: 1px solid var(--users-line); border-radius: .6rem; padding: .6rem .8rem; color: var(--users-blue); }
+  @media (max-width: 820px) {
+    &__panel { grid-template-columns: 1fr; }
+    &__actions button { flex: 1 1 auto; }
+  }
+}

@@ -38,6 +38,9 @@ require __DIR__ . '/spad-home-services.php';
 Route::get('site-usage/users', [\App\Http\Controllers\Admin\PublicSiteUserStatsController::class, 'index'])
     ->middleware('throttle:30,1');
 
+Route::match(['get', 'post'], 'valuation-pricing', \App\Http\Controllers\Admin\ValuationPricingController::class)
+    ->middleware('throttle:20,1,spad-valuation-pricing');
+
 Route::post('site-usage/valuations/search', \App\Http\Controllers\Admin\ValuationActivityController::class)
     ->middleware('throttle:30,1,spad-valuation-activity');
 
