@@ -23,20 +23,24 @@ final class ValuationPricing
             $base = $price * $units;
             return (int) round($bps ? $base * (10000 + $bps) / 10000 : $base);
         };
-        // Prefer the lower sale price per m². Some market records have no usable range.
-        $low = $market['range_low'] ?? null;
-        if (!is_numeric($low) || $low <= 0 || $low > $market['price_per_m2']
-            || (isset($market['range_high']) && $low > $market['range_high'])) {
-            $low = null;
+        $low = self::bound($market['range_low'] ?? null);
+        $high = self::bound($market['range_high'] ?? null);
+        if ($low !== null && $high !== null && $low > $high) {
+            $low = $high = null;
         }
-        $unit = $low ?? $market['price_per_m2'];
-        $total = $amount($unit, $area);
+        // Average unrounded prices per m². A single bound cannot establish a midpoint.
+        $unit = $low !== null && $high !== null ? ($low + $high) / 2 : $market['price_per_m2'];
 
         return [
-            'estimated_total_toman' => $total,
+            'estimated_total_toman' => $amount($unit, $area),
             'price_per_m2_toman' => $amount($unit),
-            'range_low_toman' => $low !== null ? $total : null,
-            'range_high_toman' => !empty($market['range_high']) ? $amount($market['range_high'], $area) : null,
+            'range_low_toman' => $low !== null ? $amount($low, $area) : null,
+            'range_high_toman' => $high !== null ? $amount($high, $area) : null,
         ];
+    }
+
+    private static function bound($value): ?float
+    {
+        return is_numeric($value) && is_finite((float) $value) && $value > 0 ? (float) $value : null;
     }
 }
