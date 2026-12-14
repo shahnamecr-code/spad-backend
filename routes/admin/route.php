@@ -44,6 +44,9 @@ Route::match(['get', 'post'], 'valuation-pricing', \App\Http\Controllers\Admin\V
 Route::post('site-usage/valuations/search', \App\Http\Controllers\Admin\ValuationActivityController::class)
     ->middleware('throttle:30,1,spad-valuation-activity');
 
+Route::post('site-usage/valuations/export', [\App\Http\Controllers\Admin\ValuationActivityController::class, 'export'])
+    ->middleware('throttle:6,1,spad-valuation-export');
+
 Route::prefix('site-usage/directory')->middleware('throttle:30,1,spad-user-directory')->group(function () {
     Route::get('overview', [\App\Http\Controllers\Admin\PublicSiteUserDirectoryController::class, 'overview']);
     Route::post('search', [\App\Http\Controllers\Admin\PublicSiteUserDirectoryController::class, 'index']);

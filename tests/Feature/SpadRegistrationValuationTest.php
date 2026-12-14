@@ -23,6 +23,7 @@ use Tests\TestCase;
  */
 class SpadRegistrationValuationTest extends TestCase
 {
+    private const EXPORT = '/api/admin/site-usage/valuations/export';
     private const REPORT = '/api/admin/site-usage/valuations/search';
     private const POSTAL = '/api/property-valuation/postal-lookup';
     private const ESTIMATE = '/api/property-valuation/estimate';
@@ -37,6 +38,7 @@ class SpadRegistrationValuationTest extends TestCase
         DB::purge('sqlite');
         foreach ([
             '2014_10_12_000000_create_users_table' => 'CreateUsersTable',
+            '2026_11_02_230000_create_spad_crm_pro_tables' => 'CreateSpadCrmProTables',
             '2026_11_07_200000_create_spad_sms_centre' => 'CreateSpadSmsCentre',
             '2026_11_08_180000_switch_sms_to_iranpayamak' => 'SwitchSmsToIranpayamak',
             '2026_11_08_230000_add_spad_customer_sms_features' => 'AddSpadCustomerSmsFeatures',
@@ -71,6 +73,106 @@ class SpadRegistrationValuationTest extends TestCase
             DB::table('model_has_roles')->insert(['role_id' => 1, 'model_id' => 101, 'model_type' => Admin::class]);
         }
         Sanctum::actingAs($admin);
+    }
+
+    private function valuationContact(int $number, array $crm = [], array $event = [], array $user = []): int
+    {
+        $mobile = '0912' . str_pad((string) $number, 7, '0', STR_PAD_LEFT);
+        $id = DB::table('users')->insertGetId($user + ['mobile' => $mobile] + self::SIGNUP);
+        DB::table('spad_crm_contacts')->insert($crm + [
+            'site_user_id' => $id, 'mobile' => $mobile, 'full_name' => 'CRM',
+            'sms_consent' => true, 'consent_recorded_at' => now(),
+        ]);
+        DB::table(ValuationActivity::TABLE)->insert($event + [
+            'user_id' => $id, 'mobile_hash' => ValuationActivity::fingerprint('mobile', $mobile),
+            'created_at' => now(), 'source' => 'valuation', 'stage' => 'estimate',
+            'property_kind' => 'apartment', 'from_cache' => false, 'status_code' => 200,
+            'details_encrypted' => Crypt::encryptString('private-property-data'),
+        ]);
+        return $id;
+    }
+
+    public function test_export_is_super_admin_only_and_excludes_ineligible_or_changed_numbers(): void
+    {
+        $csv = ['format' => 'csv'];
+        $this->postJson(self::EXPORT, $csv)->assertUnauthorized();
+        Sanctum::actingAs(User::create(self::SIGNUP));
+        $this->postJson(self::EXPORT, $csv)->assertForbidden();
+        $this->admin(false);
+        $this->postJson(self::EXPORT, $csv)->assertForbidden();
+        $this->admin();
+        $this->postJson(self::EXPORT, ['format' => 'json'])->assertUnprocessable();
+        $this->valuationContact(2, ['sms_consent' => false]);
+        $this->valuationContact(3, ['opted_out_at' => now()]);
+        $this->valuationContact(4, ['consent_recorded_at' => null]);
+        $this->valuationContact(5, ['deleted_at' => now()]);
+        $this->valuationContact(6, [], ['mobile_hash' => ValuationActivity::fingerprint('mobile', '09120000000')]);
+        $this->valuationContact(7, ['site_user_id' => 500]);
+        $this->valuationContact(8, [], [], ['deleted_at' => now()]);
+        $this->valuationContact(9, [], [], ['status' => 0]);
+        $this->valuationContact(10, [], ['created_at' => now()->subDays(91)]);
+        $this->valuationContact(11, ['mobile' => '0999'], [], ['mobile' => '0999']);
+        $this->valuationContact(12);
+        DB::table('spad_crm_contacts')->where('mobile', '09120000012')->delete();
+        $this->postJson(self::EXPORT, $csv)->assertNoContent()->assertHeader('X-Contact-Count', '0');
+        $this->assertDatabaseCount('spad_customer_sms_outbox', 0);
+    }
+
+    public function test_export_respects_report_filters_across_all_pages_without_duplicates(): void
+    {
+        $this->admin();
+        $id = $this->valuationContact(1, ['site_user_id' => null], [], ['first_name' => '=1+2', 'last_name' => 'مثال, "الف"']);
+        $repeat = (array) DB::table(ValuationActivity::TABLE)->first();
+        unset($repeat['id']);
+        DB::table(ValuationActivity::TABLE)->insert($repeat);
+        for ($i = 2; $i <= 27; $i++) $this->valuationContact($i);
+        $this->valuationContact(28, [], ['stage' => 'postal']);
+        $this->valuationContact(29, [], ['source' => 'acceptance']);
+        $this->valuationContact(30, [], ['property_kind' => 'house']);
+        $this->valuationContact(31, [], ['status_code' => 422]);
+        $this->valuationContact(32, [], ['created_at' => now()->subDays(2)]);
+        $filters = ['format' => 'csv', 'source' => 'valuation', 'kind' => 'apartment', 'stage' => 'estimate',
+            'status' => 'success', 'from' => today()->toDateString(), 'page' => 2];
+        $res = $this->postJson(self::EXPORT, $filters)->assertOk()->assertDownload()
+            ->assertHeader('X-Contact-Count', '27')->assertHeader('Content-Type', 'text/csv; charset=UTF-8');
+        $this->assertStringContainsString('no-store', $res->headers->get('Cache-Control'));
+        $content = $res->streamedContent();
+        $this->assertStringStartsWith("\xEF\xBB\xBF", $content);
+        $rows = explode("\n", trim(substr($content, 3)));
+        $this->assertCount(28, $rows);
+        $this->assertSame(['شماره همراه', 'نام', 'نام خانوادگی'], str_getcsv($rows[0]));
+        $this->assertSame(['09120000001', "'=1+2", 'مثال, "الف"'], str_getcsv($rows[1]));
+        $this->assertSame('09120000027', str_getcsv($rows[27])[0]);
+        $this->assertStringNotContainsString('private-property-data', $content);
+        $this->postJson(self::EXPORT, ['user_id' => $id] + $filters)->assertOk()->assertHeader('X-Contact-Count', '1');
+        $this->postJson(self::EXPORT, ['q' => '۰۹۱۲۰۰۰۰۰۰۲'] + $filters)->assertOk()->assertHeader('X-Contact-Count', '1');
+        $this->postJson(self::EXPORT, ['q' => '۰۹۱۲۰۰۰۰۰۰۲', 'user_id' => $id] + $filters)->assertNoContent();
+        $this->assertDatabaseCount('spad_customer_sms_outbox', 0);
+    }
+
+    public function test_excel_export_preserves_phone_and_persian_names_as_literal_text(): void
+    {
+        $this->admin();
+        $this->valuationContact(1, [], [], ['first_name' => 'علی & رضا', 'last_name' => '=1+2']);
+        $res = $this->postJson(self::EXPORT, ['format' => 'xlsx'])->assertOk()->assertDownload()
+            ->assertHeader('X-Contact-Count', '1')
+            ->assertHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        $file = tmpfile();
+        try {
+            fwrite($file, $res->streamedContent());
+            $zip = new \ZipArchive();
+            $this->assertTrue($zip->open(stream_get_meta_data($file)['uri']));
+            $xml = $zip->getFromName('xl/worksheets/sheet1.xml');
+            $zip->close();
+            $this->assertStringNotContainsString('<f>', $xml);
+            $sheet = simplexml_load_string($xml);
+            $this->assertSame('inlineStr', (string) $sheet->sheetData->row[1]->c[0]['t']);
+            $this->assertSame('09120000001', (string) $sheet->sheetData->row[1]->c[0]->is->t);
+            $this->assertSame('علی & رضا', (string) $sheet->sheetData->row[1]->c[1]->is->t);
+            $this->assertSame('=1+2', (string) $sheet->sheetData->row[1]->c[2]->is->t);
+        } finally {
+            fclose($file);
+        }
     }
 
     private function configureSms(bool $manager = true, string $pattern = ''): void
