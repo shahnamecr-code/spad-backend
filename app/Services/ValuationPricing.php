@@ -28,13 +28,17 @@ final class ValuationPricing
         if ($low !== null && $high !== null && $low > $high) {
             $low = $high = null;
         }
-        // Average unrounded prices per m². A single bound cannot establish a midpoint.
-        $unit = $low !== null && $high !== null ? ($low + $high) / 2 : $market['price_per_m2'];
+        // A valid minimum can stand alone, but cannot exceed the market reference.
+        if ($low !== null && $low > $market['price_per_m2']) {
+            $low = null;
+        }
+        $unit = $low ?? $market['price_per_m2'];
+        $total = $amount($unit, $area);
 
         return [
-            'estimated_total_toman' => $amount($unit, $area),
+            'estimated_total_toman' => $total,
             'price_per_m2_toman' => $amount($unit),
-            'range_low_toman' => $low !== null ? $amount($low, $area) : null,
+            'range_low_toman' => $low !== null ? $total : null,
             'range_high_toman' => $high !== null ? $amount($high, $area) : null,
         ];
     }

@@ -256,7 +256,7 @@ class SpadRegistrationValuationTest extends TestCase
         $this->postJson($url, ['percent' => '0', 'revision' => 1])->assertOk()->assertJsonPath('data.percent', 0);
     }
 
-    public function test_sale_quote_uses_the_midpoint_and_applies_the_rate_once_across_estimates_portfolio_and_acceptance(): void
+    public function test_sale_quote_uses_the_minimum_and_applies_the_rate_once_across_estimates_portfolio_and_acceptance(): void
     {
         $this->admin();
         $admin = auth()->user();
@@ -278,59 +278,64 @@ class SpadRegistrationValuationTest extends TestCase
         $this->assertSame([['id' => 7, 'name' => 'معالی‌آباد']], $lookup['neighborhoods']);
         $input = ['lookup_token' => $lookup['lookup_token'], 'property_kind' => 'apartment',
             'area_m2' => 90, 'place_id' => 7, 'range_low' => 1, 'range_high' => 3, 'percent' => '99', 'estimated_total_toman' => 1];
-        // The midpoint is 21M per m², distinct from the provider's 20M reference price.
-        $result = $this->postJson(self::ESTIMATE, $input + ['source' => 'valuation'])->assertOk()->assertJsonPath('data.estimated_total_toman', 1984500000);
+        // The 15M lower bound is the base for the 90 m² estimate, with the 5% rate applied once.
+        $result = $this->postJson(self::ESTIMATE, $input + ['source' => 'valuation'])->assertOk()->assertJsonPath('data.estimated_total_toman', 1417500000);
         foreach (['percent', 'increase_bps', 'price_per_m2_toman', 'range_low_toman', 'range_high_toman', 'base_price'] as $key) {
             $this->assertArrayNotHasKey($key, $result->json('data'));
         }
         $receipt = ['quote_token' => $result->json('data.quote_token')];
         $asset = $this->postJson('/api/my-property-assets', $receipt)->assertCreated()
-            ->assertJsonPath('data.estimated_total_toman', 1984500000)->json('data');
-        $this->assertSame(22050000, $asset['price_per_m2_toman']);
+            ->assertJsonPath('data.estimated_total_toman', 1417500000)->json('data');
+        $this->assertSame(15750000, $asset['price_per_m2_toman']);
         $this->assertArrayNotHasKey('range_low_toman', $asset);
         $refresh = '/api/my-property-assets/' . $asset['id'] . '/refresh';
-        $this->postJson($refresh)->assertOk()->assertJsonPath('data.estimated_total_toman', 1984500000);
+        $this->postJson($refresh)->assertOk()->assertJsonPath('data.estimated_total_toman', 1417500000);
         Sanctum::actingAs($admin);
         $this->postJson(self::REPORT, ['stage' => 'estimate'])->assertOk()
-            ->assertJsonPath('data.items.0.details.result.estimated_total_toman', 1984500000)
-            ->assertJsonPath('data.items.0.details.result.price_per_m2_toman', 22050000)
+            ->assertJsonPath('data.items.0.details.result.estimated_total_toman', 1417500000)
+            ->assertJsonPath('data.items.0.details.result.price_per_m2_toman', 15750000)
             ->assertJsonPath('data.items.0.details.result.range_low_toman', 1417500000)
             ->assertJsonPath('data.items.0.details.result.range_high_toman', 2551500000);
         $this->postJson($url, ['percent' => '2.5', 'revision' => 1])->assertOk();
         Sanctum::actingAs($user);
         $this->postJson(self::ESTIMATE, $input + ['source' => 'acceptance'])->assertOk()
-            ->assertJsonPath('data.estimated_total_toman', 1937250000);
-        $this->postJson($refresh)->assertOk()->assertJsonPath('data.estimated_total_toman', 1937250000);
+            ->assertJsonPath('data.estimated_total_toman', 1383750000);
+        $this->postJson($refresh)->assertOk()->assertJsonPath('data.estimated_total_toman', 1383750000);
         $this->postJson('/api/property-acceptance/submit', $receipt + ['owner_confirmed' => true, 'contact_consent' => true])
             ->assertCreated();
-        $this->assertDatabaseHas('spad_property_acceptance_requests', ['estimated_total_toman' => 1984500000]);
+        $this->assertDatabaseHas('spad_property_acceptance_requests', ['estimated_total_toman' => 1417500000]);
         Sanctum::actingAs($admin);
         $this->postJson($url, ['percent' => 0, 'revision' => 2])->assertOk();
         Sanctum::actingAs($user);
-        $this->postJson(self::ESTIMATE, $input)->assertOk()->assertJsonPath('data.estimated_total_toman', 1890000000);
+        $this->postJson(self::ESTIMATE, $input)->assertOk()->assertJsonPath('data.estimated_total_toman', 1350000000);
     }
 
-    public function test_sale_quote_rounds_the_total_only_after_averaging_the_bounds(): void
+    public function test_sale_quote_uses_the_unrounded_minimum_even_without_an_upper_bound(): void
     {
         $base = ['price_per_m2' => 19000000];
-        $quote = ValuationPricing::quote($base + ['range_low' => 15000000, 'range_high' => 25000001], 90);
-        $this->assertSame(20000001, $quote['price_per_m2_toman']);
-        $this->assertSame(1800000045, $quote['estimated_total_toman']);
-        $this->assertSame(1350000000, $quote['range_low_toman']);
+        $quote = ValuationPricing::quote($base + ['range_low' => 15000000.4, 'range_high' => 25000001], 90);
+        $this->assertSame(15000000, $quote['price_per_m2_toman']);
+        $this->assertSame(1350000036, $quote['estimated_total_toman']);
+        $this->assertSame(1350000036, $quote['range_low_toman']);
         $this->assertSame(2250000090, $quote['range_high_toman']);
+
+        foreach ([[], ['range_high' => null], ['range_high' => 'unknown'], ['range_high' => INF]] as $extra) {
+            $onlyLow = ValuationPricing::quote($base + ['range_low' => 15000000.4] + $extra, 90);
+            $this->assertSame(1350000036, $onlyLow['estimated_total_toman']);
+            $this->assertNull($onlyLow['range_high_toman']);
+        }
 
         $equal = ValuationPricing::quote($base + ['range_low' => 17000000, 'range_high' => 17000000], 90);
         $this->assertSame(1530000000, $equal['estimated_total_toman']);
     }
 
-    public function test_sale_quote_uses_the_reference_price_for_incomplete_or_invalid_ranges(): void
+    public function test_sale_quote_uses_the_reference_price_for_missing_or_invalid_minimum(): void
     {
         $base = ['price_per_m2' => 20000000];
         foreach ([
-            [], ['range_low' => 15000000], ['range_high' => 27000000],
-            ['range_low' => 15000000, 'range_high' => null],
-            ['range_low' => 15000000, 'range_high' => 'unknown'],
-            ['range_low' => 15000000, 'range_high' => INF],
+            [], ['range_low' => null], ['range_high' => 27000000],
+            ['range_low' => 21000000, 'range_high' => 27000000],
+            ['range_low' => 'unknown'], ['range_low' => INF],
             ['range_low' => 0, 'range_high' => 27000000],
             ['range_low' => -10, 'range_high' => 27000000],
             ['range_low' => 15000000, 'range_high' => 12000000],
@@ -338,6 +343,7 @@ class SpadRegistrationValuationTest extends TestCase
             $quote = ValuationPricing::quote($base + $bounds, 90);
             $this->assertSame(1800000000, $quote['estimated_total_toman']);
             $this->assertSame(20000000, $quote['price_per_m2_toman']);
+            $this->assertNull($quote['range_low_toman']);
         }
     }
 
